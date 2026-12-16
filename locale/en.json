@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Chat history editor",
+    "description": "Edit sent user messages in place using the main composer: the original attachments are kept, new attachments can be added, and sending replaces that message and everything after it in the same conversation without creating a new branch."
+  }
+}

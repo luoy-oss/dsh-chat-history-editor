@@ -1,0 +1,133 @@
+# dsh-chat-history-editor
+
+在 DeepSeek Harness（DSH）对话中**原地编辑已发送的用户消息**：复用主输入框，保留原消息附件，还能继续添加新图片/文件附件；提交后直接替换当前会话中该消息及其后的内容，不创建新分支，也不新建会话。
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/luoy-oss/dsh-chat-history-editor)](https://github.com/luoy-oss/dsh-chat-history-editor/releases)
+
+`Compatible with: dsh 0.3.0-rc.2`
+
+安装（GitHub ref，锁定到发布 tag）：
+
+```bash
+dsh plugin add github:luoy-oss/dsh-chat-history-editor#v1.0.0
+```
+
+<p align="center">
+  <img src="icon.svg" alt="dsh-chat-history-editor icon" width="72" height="72">
+</p>
+
+## 功能
+
+- **原地编辑，不建分支**：编辑某条用户消息后，直接在当前 Session 里截断这条消息及其后的全部内容，并把修改后的消息作为下一轮重新发送。Session ID、标题、工作区和侧栏位置保持不变。
+- **复用主输入框**：点击消息旁的铅笔按钮后不再弹出独立窗口。输入框卡片顶部出现“正在编辑之前的消息”提示行和“取消”按钮，原消息文字自动填入输入框，可直接修改。
+- **支持附件**：原消息已有的图片、文件附件会自动保留并随修改后的消息重新发送；编辑时还能用输入框原有的 `+`、粘贴或拖拽添加新的附件。
+- **取消可恢复**：点击“取消”恢复进入编辑前的输入框文字和附件，并移除编辑期间新加的草稿附件。
+- **无整页刷新**：提交后只重新加载当前会话的对话区域，不刷新整个页面，不重启 DSH，其他会话不受影响。
+- **清理旧报错**：截断点落在目标消息之前完整回合的边界上，并会跳过旧版本留下的空“已中断”回合，避免出现假的“任务已停止 / DSH 进程在本轮完成前退出”。
+- **自动备份**：每次改写前把完整的旧会话日志保存到 `$DSH_HOME/chat-history-editor/backups/`（默认 `~/.dsh/chat-history-editor/backups/`），每个会话保留最近 5 份。
+- **失败回滚**：会话文件使用临时文件 + 原子替换；改写或恢复会话失败时会还原原始会话文件。
+
+## 安装
+
+### GitHub tag（推荐，可复现）
+
+```bash
+dsh plugin add github:luoy-oss/dsh-chat-history-editor#v1.0.0
+```
+
+### GitHub 默认分支（跟随最新代码）
+
+```bash
+dsh plugin add github:luoy-oss/dsh-chat-history-editor
+```
+
+### Release tarball
+
+从 [Releases](https://github.com/luoy-oss/dsh-chat-history-editor/releases) 下载对应版本的 `.tgz`，再执行：
+
+```bash
+dsh plugin add https://github.com/luoy-oss/dsh-chat-history-editor/releases/download/v1.0.0/dsh-chat-history-editor-1.0.0.tgz
+```
+
+> 本插件只通过 GitHub 发布，不发布到 npm。安装后如当前页面未出现新按钮，刷新一次页面加载插件前端即可。
+
+## 使用
+
+1. 打开任意已有用户消息的会话。
+2. 将鼠标移到某条用户消息上，点击操作行里的铅笔按钮。
+3. 输入框卡片顶部出现 **“正在编辑之前的消息”**，输入框内是原消息文字；原消息若有附件，提示行会列出将保留的附件。
+4. 像平常发消息一样修改文字，或通过 `+`、粘贴、拖拽添加新的图片/文件附件，然后按发送。
+5. 提交后当前会话从这条消息开始原地更新，并重新生成回复。
+6. 若想放弃编辑，点击提示行右侧的 **“取消”**。
+
+## 行为说明
+
+### 截断与重发
+
+编辑会丢弃目标消息及其之后的所有内容，包括助手回复、工具调用、排队输入和后续轮次；这是原地编辑的预期行为。被丢弃前的完整旧日志保存在备份文件中。
+
+### 备份与恢复
+
+- 备份位置：`$DSH_HOME/chat-history-editor/backups/<sessionId>-<时间戳>.json`
+- 默认 `DSH_HOME` 为 `~/.dsh`；每个会话保留最近 5 份备份。
+- 备份是完整旧会话 JSON（含 `header`、`inheritedEventCount` 和 `events`），如需手工恢复请在 DSH 关闭对应会话后操作，并先保留一份当前会话文件副本。
+
+### 数据与隐私
+
+- 插件在本地改写当前会话的 JSONL 持久化文件，不发送额外的网络请求，也不收集遥测数据。
+- 提交编辑后会按正常对话流程请求当前配置的模型生成新回复。
+- 附件沿用 DSH 自己的上传与存储链路；原附件引用会被保留，新附件在提交时由 DSH 附件服务落盘。
+
+## 兼容性与限制
+
+- 适配 `dsh 0.3.0-rc.2`；依赖当前 DSH 的会话持久化格式（`session.v4.jsonl.zstd` / `session.v4.jsonl`）、DeepSeek Harness Client Slot 和 Agent 生命周期行为。DSH 升级后如失效请先检查兼容性。
+- 仅支持本地 JSONL 会话存储；其他存储后端会直接报错并保持会话不变。
+- 不支持编辑助手回复、系统注入的上下文消息或 subagent 会话。
+- 编辑时可以保留原附件并新增附件，目前不支持在编辑时移除原消息已有的附件。
+- 编辑时会短暂停止当前会话的 Agent，把改写后的同一个 Session 恢复后继续生成；DSH 进程、其他会话和当前页面本身不会重启。
+- 会话恢复时沿用同一 Session 中已记录的模型选择和 Agent 预设。
+- 旧版本曾创建的分支会话和 `branches.json` 不会自动删除；它们与本版本的原地编辑无关，可以手动归档或忽略。
+
+## 开发与测试
+
+仓库不需要安装依赖；运行时文件为纯 ESM / 浏览器模块：
+
+- `index.js`：Host 插件入口与 Remote 描述符。
+- `service.js`：Host 端原地改写、备份、优雅释放/恢复当前 Agent 与会话、新附件准入。
+- `rewrite.js`：JSONL / Zstandard 会话文件的原子改写与校验辅助。
+- `client.js`：Client 端消息操作按钮、输入框顶部编辑提示行、占位文案、提交拦截与会话刷新。
+- `locale/`、`icon.svg`：插件元数据与图标。
+
+本地校验：
+
+```bash
+node --check index.js
+node --check service.js
+node --check rewrite.js
+node --check client.js
+node tests/test-chat-history-editor.mjs
+node tests/test-chat-history-editor-client.mjs
+```
+
+## 发布流程
+
+本仓库没有单独的 CI；只有发布工作流 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
+
+- 触发条件：推送形如 `vX.Y.Z` 或 `vX.Y.Z-beta.N` 的 tag（例如 `v1.0.0`、`v1.2.3-beta.1`）。
+- 工作流会校验 tag 格式、校验 `package.json` 的 `version` 与 tag 一致、运行语法检查和单元测试、执行 `npm pack` 生成 tarball 与 `.sha256`，然后创建 GitHub Release。
+- `-beta.N` 形式的 tag 会创建 pre-release；普通版本创建正式 Release；Release notes 由 GitHub 自动生成。
+- 发布新版本示例：
+
+```bash
+# 先更新 package.json 的 version，提交后打 tag
+git tag v1.1.0-beta.1
+git push origin v1.1.0-beta.1
+# 验证通过后再发布正式版
+git tag v1.1.0
+git push origin v1.1.0
+```
+
+## License
+
+[MIT](LICENSE) © 2026 luoy-oss

@@ -1,0 +1,615 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-chat-history-editor',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+
+    const NS = 'chat-history-editor';
+    const PACKAGE = 'dsh-chat-history-editor';
+    const SERVICE = 'chatHistoryEditor';
+
+    function strictCodec(name) {
+      return {
+        mode: 'strict',
+        typeSymbol: `${PACKAGE}#${name}`,
+        create: () => ({ parse: value => value }),
+      };
+    }
+
+    const JSON_CODEC = strictCodec('Json');
+
+    function method(name) {
+      return {
+        id: `${PACKAGE}#${SERVICE}/${name}`,
+        service: SERVICE,
+        namespace: SERVICE,
+        method: name,
+        invocation: { kind: 'direct' },
+        parameters: [
+          { name: 'request', wire: 'request', source: 'json', codec: JSON_CODEC },
+        ],
+        result: JSON_CODEC,
+      };
+    }
+
+    const REMOTE = Object.freeze({
+      package: PACKAGE,
+      descriptors: Object.freeze([method('describe'), method('edit')]),
+    });
+
+    const zh = {
+      'action.edit': '编辑消息',
+      'banner.title': '正在编辑之前的消息',
+      'banner.attachments': '原消息的 {count} 个附件会保留：{names}',
+      'banner.attachmentSeparator': '、',
+      'banner.cancel': '取消',
+      'placeholder.editing': '提出后续修改要求',
+      'error.notFound': '找不到这条消息。',
+      'error.unavailable': '历史消息编辑服务不可用。',
+      'error.generic': '操作失败：{message}',
+      'error.badRequest': '请求参数无效。',
+      'error.unsupported': '当前会话不支持原地编辑。',
+      'error.sessionBusy': '会话状态异常，暂时无法原地编辑。',
+      'error.backupFailed': '保存备份失败，已取消编辑：{message}',
+      'error.disposeFailed': '无法暂停当前会话：{message}',
+      'error.rewriteFailed': '无法改写会话记录：{message}',
+      'error.resumeFailed': '改写后无法恢复会话：{message}',
+      'error.promptFailed': '消息已写入，但重新发送失败：{message}',
+      'error.attachmentInvalid': '附件无法添加：{message}',
+      'error.refreshFailed': '消息已更新，但刷新当前会话显示失败，请切换一次会话或手动刷新：{message}',
+      'error.inputUnavailable': '当前会话输入框暂不可用，请切换会话后重试。',
+      'notice.updated': '已更新当前会话。',
+      'notice.loadFailed': '读取消息失败。',
+    };
+
+    const en = {
+      'action.edit': 'Edit message',
+      'banner.title': 'Editing a previous message',
+      'banner.attachments': 'The original {count} attachment(s) will be kept: {names}',
+      'banner.attachmentSeparator': ', ',
+      'banner.cancel': 'Cancel',
+      'placeholder.editing': 'Describe the changes you want',
+      'error.notFound': 'This message could not be found.',
+      'error.unavailable': 'The history editing service is unavailable.',
+      'error.generic': 'Failed: {message}',
+      'error.badRequest': 'The request is invalid.',
+      'error.unsupported': 'This Session cannot be edited in place.',
+      'error.sessionBusy': 'This Session is in an unexpected state and cannot be edited right now.',
+      'error.backupFailed': 'Could not save a backup; editing was cancelled: {message}',
+      'error.disposeFailed': 'Could not pause the current Session: {message}',
+      'error.rewriteFailed': 'Could not rewrite the Session history: {message}',
+      'error.resumeFailed': 'Could not restore the Session after rewriting it: {message}',
+      'error.promptFailed': 'The message was written, but resending it failed: {message}',
+      'error.attachmentInvalid': 'Could not add the attachment: {message}',
+      'error.refreshFailed': 'The message was updated, but refreshing this conversation failed; switch sessions once or refresh manually: {message}',
+      'error.inputUnavailable': 'The composer is unavailable for this Session; switch sessions and try again.',
+      'notice.updated': 'Conversation updated.',
+      'notice.loadFailed': 'Could not load the message.',
+    };
+
+    const CSS = [
+      '.he-action{display:inline-flex;align-items:center;justify-content:center;flex:none;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+      '.he-action:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
+      '.he-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.he-action:disabled{opacity:.35;cursor:default}',
+      '.he-action svg{flex:none;width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px))}',
+      '.he-banner{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;box-sizing:border-box;height:40px;padding:0 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;cursor:default}',
+      '[data-composer-card]:has(.he-banner){padding-top:48px}',
+      '.he-banner-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--dsw-alias-label-secondary)}',
+      '.he-banner-icon svg{width:14px;height:14px}',
+      '.he-banner-title{color:var(--dsw-alias-label-primary);font-weight:500;white-space:nowrap}',
+      '.he-banner-note{min-width:0;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.he-banner-error{min-width:0;color:var(--dsw-alias-state-error-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.he-banner-spacer{flex:1 1 auto}',
+      '.he-banner-cancel{flex:none;height:28px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}',
+      '.he-banner-cancel:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}',
+      '.he-banner-cancel:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.he-banner-cancel:disabled{opacity:.45;cursor:default}',
+      '.he-placeholder{color:inherit;opacity:1}',
+      '.he-toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:1001;display:flex;align-items:flex-start;gap:10px;max-width:min(520px,calc(100vw - 32px));box-sizing:border-box;padding:10px 12px 10px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent);font-size:13px;line-height:20px;pointer-events:auto}',
+      '.he-toast-error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
+      '.he-toast-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}',
+      '.he-toast-close{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-top:0;padding:2px;border:none;border-radius:4px;background:transparent;color:inherit;opacity:.75;cursor:pointer}',
+      '.he-toast-close:hover{opacity:1}',
+      '.he-toast-close:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+      '.he-toast-close svg{width:12px;height:12px}',
+    ].join('\n');
+
+    function PencilIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      },
+      h('path', { d: 'M11.2 2.5l2.3 2.3-6.7 6.7-3 .7.7-3 6.7-6.7z' }),
+      h('path', { d: 'M9.7 4l2.3 2.3' }));
+    }
+
+    function CloseIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinecap: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      },
+      h('path', { d: 'M4 4l8 8' }),
+      h('path', { d: 'M12 4l-8 8' }));
+    }
+
+    function messageOf(error) {
+      return error && error.message ? error.message : String(error);
+    }
+
+    function editErrorText(error, t) {
+      if (!error) return null;
+      switch (error.code) {
+        case 'unavailable': return t('error.unavailable');
+        case 'bad-request': return t('error.badRequest');
+        case 'unsupported': return t('error.unsupported');
+        case 'session-busy': return t('error.sessionBusy');
+        case 'backup-failed': return t('error.backupFailed', { message: error.message || '' });
+        case 'dispose-failed': return t('error.disposeFailed', { message: error.message || '' });
+        case 'rewrite-failed': return t('error.rewriteFailed', { message: error.message || '' });
+        case 'resume-failed': return t('error.resumeFailed', { message: error.message || '' });
+        case 'prompt-failed': return t('error.promptFailed', { message: error.message || '' });
+        case 'attachment-invalid': return t('error.attachmentInvalid', { message: error.message || '' });
+        case 'not-found': return t('error.notFound');
+        default: return error.message ? t('error.generic', { message: error.message }) : t('error.generic', { message: error.code || 'unknown' });
+      }
+    }
+
+    function noticeText(notice, t) {
+      if (notice.code === 'updated') return t('notice.updated');
+      if (notice.code === 'unavailable') return t('error.unavailable');
+      if (notice.code === 'not-found') return t('error.notFound');
+      if (notice.code === 'input-unavailable') return t('error.inputUnavailable');
+      if (notice.code === 'refresh-failed') return t('error.refreshFailed', { message: notice.message || '' });
+      if (notice.code === 'load-failed') return notice.message ? t('error.generic', { message: notice.message }) : t('notice.loadFailed');
+      return t('error.generic', { message: notice.message || notice.code || 'unknown' });
+    }
+
+    function preferredTimeZone() {
+      try {
+        if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+          const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          if (typeof zone === 'string' && zone !== '') return zone;
+        }
+      } catch (error) { /* Time zone metadata is optional. */ }
+      return undefined;
+    }
+
+    function createHistoryStore(api, options) {
+      const t = options.translate;
+      let state = { editing: null, notice: null };
+      const listeners = new Set();
+      let noticeSeq = 0;
+      let editSeq = 0;
+      let current = null;
+
+      function getSnapshot() {
+        return state;
+      }
+
+      function subscribe(listener) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      }
+
+      function publish(next) {
+        state = next;
+        for (const listener of [...listeners]) {
+          try { listener(); } catch (error) { console.error('[chat-history-editor] store listener failed:', error); }
+        }
+      }
+
+      function syncEditing() {
+        publish({
+          ...state,
+          editing: current === null ? null : {
+            sessionId: current.sessionId,
+            token: current.token,
+            messageId: current.messageId,
+            originalText: current.originalText,
+            attachments: current.attachments,
+            busy: current.busy,
+            error: current.error,
+          },
+        });
+      }
+
+      function showNotice(code, tone, message) {
+        const id = ++noticeSeq;
+        publish({ ...state, notice: { id, code, tone: tone || 'error', message: message || '' } });
+      }
+
+      function restorePrompt(record) {
+        const session = record.session;
+        if (!session) return;
+        try {
+          if (record.hadOwnPrompt) session.prompt = record.originalPrompt;
+          else if (session.prompt === record.wrappedPrompt) delete session.prompt;
+        } catch (error) {
+          try { session.prompt = record.originalPrompt; } catch (ignored) { /* Best effort. */ }
+        }
+      }
+
+      function restoreDraft(record) {
+        try {
+          const input = record.input;
+          const snapshot = input.state.getSnapshot();
+          input.setDraft(record.previousDraft);
+          for (const id of snapshot.attachmentIds) {
+            if (!record.previousAttachmentIds.includes(id)) {
+              if (input.removeAttachment(id) && options.conversation
+                && typeof options.conversation.releaseDraftAttachment === 'function') {
+                options.conversation.releaseDraftAttachment(id);
+              }
+            }
+          }
+          if (typeof input.focus === 'function') input.focus();
+        } catch (error) {
+          console.warn('[chat-history-editor] draft restore failed:', error);
+        }
+      }
+
+      function cleanupRecord(record, restore) {
+        restorePrompt(record);
+        if (restore) restoreDraft(record);
+        if (current === record) {
+          current = null;
+          syncEditing();
+        }
+      }
+
+      function cancelEdit(sessionId) {
+        if (current === null) return;
+        if (sessionId !== undefined && current.sessionId !== sessionId) return;
+        if (current.busy) return;
+        cleanupRecord(current, true);
+      }
+
+      async function submitComposerEdit(record, content, requestId, signal) {
+        if (current !== record) {
+          return { ok: false, error: { code: 'chat-history-editor', message: t('error.generic', { message: 'edit mode ended' }) } };
+        }
+        if (record.busy) {
+          return { ok: false, error: { code: 'chat-history-editor', message: t('error.generic', { message: 'edit already in progress' }) } };
+        }
+        if (signal && signal.aborted) {
+          return { ok: false, error: { code: 'gateway/cancelled', message: 'cancelled' } };
+        }
+        record.busy = true;
+        record.error = null;
+        try {
+          const snap = record.input.state.getSnapshot();
+          record.submittedAttachmentIds = Array.isArray(snap.attachmentIds) ? [...snap.attachmentIds] : [];
+        } catch (error) {
+          record.submittedAttachmentIds = [];
+        }
+        syncEditing();
+        const clientTimeZone = preferredTimeZone();
+        let result;
+        try {
+          result = await api.edit({
+            sessionId: record.sessionId,
+            messageId: record.messageId,
+            content: Array.isArray(content) ? content : [],
+            ...(typeof requestId === 'string' && requestId !== '' ? { requestId } : {}),
+            ...(clientTimeZone === undefined ? {} : { clientTimeZone }),
+          });
+        } catch (error) {
+          result = { ok: false, error: { message: messageOf(error) } };
+        }
+        let failure = null;
+        if (!result.ok) {
+          failure = { code: 'failed', message: result.error && result.error.message ? result.error.message : '' };
+        } else {
+          const value = result.value;
+          if (!value || value.ok === false) {
+            failure = {
+              code: value && value.code ? value.code : 'failed',
+              message: value && value.message ? value.message : '',
+            };
+          }
+        }
+        if (failure !== null) {
+          const text = editErrorText(failure, t);
+          if (current === record) {
+            record.busy = false;
+            record.error = text;
+            syncEditing();
+          }
+          if (typeof requestId === 'string' && requestId !== ''
+            && typeof record.session.retireFailedSubmission === 'function') {
+            try { record.session.retireFailedSubmission(requestId); } catch (error) { /* Best effort. */ }
+          }
+          return { ok: false, error: { code: failure.code || 'chat-history-editor', message: text } };
+        }
+        if (typeof requestId === 'string' && requestId !== ''
+          && typeof record.session.acceptPrompt === 'function') {
+          try { record.session.acceptPrompt(requestId); } catch (error) { /* Best effort. */ }
+        }
+        window.setTimeout(() => { void completeComposerEdit(record); }, 0);
+        return { ok: true, value: { accepted: true } };
+      }
+
+      async function completeComposerEdit(record) {
+        if (current !== record) return;
+        restorePrompt(record);
+        current = null;
+        syncEditing();
+        if (options.conversation && typeof options.conversation.releaseDraftAttachment === 'function') {
+          for (const id of record.submittedAttachmentIds || []) {
+            try { options.conversation.releaseDraftAttachment(id); } catch (error) { /* Best effort. */ }
+          }
+        }
+        try {
+          await options.reloadSession(record.sessionId);
+          showNotice('updated', 'success');
+        } catch (error) {
+          showNotice('refresh-failed', 'error', messageOf(error));
+        }
+      }
+
+      async function openEditor(sessionId, messageId) {
+        if (!api) {
+          showNotice('unavailable', 'error');
+          return;
+        }
+        if (current !== null) {
+          if (current.busy) return;
+          if (current.sessionId === sessionId && current.messageId === messageId) {
+            try { current.input.focus(); } catch (error) { /* Best effort. */ }
+            return;
+          }
+          cleanupRecord(current, true);
+        }
+        const result = await api.describe({ sessionId, messageId }).catch(error => ({
+          ok: false,
+          error: { message: messageOf(error) },
+        }));
+        if (!result.ok) {
+          showNotice('load-failed', 'error', result.error && result.error.message);
+          return;
+        }
+        const value = result.value;
+        if (!value || value.ok === false) {
+          if (value && value.code === 'not-found') showNotice('not-found', 'error');
+          else showNotice('load-failed', 'error', value && value.message);
+          return;
+        }
+        const message = value.value || {};
+        const binding = options.sessions && typeof options.sessions.binding === 'function'
+          ? options.sessions.binding(sessionId)
+          : undefined;
+        const session = binding && binding.session;
+        let input;
+        try {
+          input = binding && options.conversation && options.conversation.input
+            && typeof options.conversation.input.for === 'function'
+            ? options.conversation.input.for(binding.ctx)
+            : undefined;
+        } catch (error) {
+          input = undefined;
+        }
+        if (!session || !input || typeof session.prompt !== 'function'
+          || typeof input.setDraft !== 'function' || typeof input.state.getSnapshot !== 'function') {
+          showNotice('input-unavailable', 'error');
+          return;
+        }
+        const snapshot = input.state.getSnapshot();
+        const token = ++editSeq;
+        const record = {
+          token,
+          sessionId,
+          messageId,
+          originalText: typeof message.text === 'string' ? message.text : '',
+          attachments: Array.isArray(message.attachments) ? message.attachments : [],
+          busy: false,
+          error: null,
+          session,
+          input,
+          previousDraft: typeof snapshot.draft === 'string' ? snapshot.draft : '',
+          previousAttachmentIds: Array.isArray(snapshot.attachmentIds) ? [...snapshot.attachmentIds] : [],
+        };
+        const originalPrompt = session.prompt;
+        record.originalPrompt = originalPrompt;
+        record.hadOwnPrompt = Object.prototype.hasOwnProperty.call(session, 'prompt');
+        record.wrappedPrompt = async function wrappedPrompt(content, mode, signal, requestId) {
+          if (current !== record) return originalPrompt.apply(session, [content, mode, signal, requestId]);
+          return submitComposerEdit(record, content, requestId, signal);
+        };
+        try {
+          session.prompt = record.wrappedPrompt;
+          input.setDraft(record.originalText);
+          if (typeof input.focus === 'function') input.focus();
+        } catch (error) {
+          restorePrompt(record);
+          showNotice('input-unavailable', 'error', messageOf(error));
+          return;
+        }
+        current = record;
+        syncEditing();
+      }
+
+      function dismissNotice(id) {
+        if (!state.notice || state.notice.id !== id) return;
+        publish({ ...state, notice: null });
+      }
+
+      function dispose() {
+        if (current !== null) cleanupRecord(current, true);
+      }
+
+      return {
+        getSnapshot,
+        subscribe,
+        openEditor,
+        cancelEdit,
+        dismissNotice,
+        dispose,
+      };
+    }
+
+    function UserMessageActions({ messageId, openEditor, t }) {
+      return h('button', {
+        type: 'button',
+        className: 'he-action',
+        title: t('action.edit'),
+        'aria-label': t('action.edit'),
+        onClick: () => openEditor(messageId),
+      }, h(PencilIcon));
+    }
+
+    function EditModeBanner({ sessionId, useHistoryEdit, cancelEdit, t }) {
+      const editing = useHistoryEdit(state => state.editing);
+      if (!editing || editing.sessionId !== sessionId) return null;
+      const attachments = Array.isArray(editing.attachments) ? editing.attachments : [];
+      const names = attachments.map(item => item && typeof item.name === 'string' && item.name !== '' ? item.name : 'attachment');
+      return h('div', {
+        className: 'he-banner',
+        role: 'status',
+        onMouseDown: (event) => { event.stopPropagation(); },
+      },
+        h('span', { className: 'he-banner-icon' }, h(PencilIcon)),
+        h('span', { className: 'he-banner-title' }, t('banner.title')),
+        editing.error
+          ? h('span', { className: 'he-banner-error', role: 'alert', title: editing.error }, editing.error)
+          : attachments.length > 0
+            ? h('span', { className: 'he-banner-note' }, t('banner.attachments', {
+            count: attachments.length,
+            names: names.join(t('banner.attachmentSeparator')),
+          }))
+            : null,
+        h('span', { className: 'he-banner-spacer' }),
+        h('button', {
+          type: 'button',
+          className: 'he-banner-cancel',
+          disabled: editing.busy,
+          onClick: cancelEdit,
+        }, t('banner.cancel')));
+    }
+
+    function EditPlaceholder({ matched, t }) {
+      if (!matched) return null;
+      return h('span', { className: 'he-placeholder' }, t('placeholder.editing'));
+    }
+
+    function NoticeOverlay({ useHistoryEdit, dismissNotice, t }) {
+      const notice = useHistoryEdit(state => state.notice);
+      const noticeId = notice ? notice.id : null;
+      React.useEffect(() => {
+        if (noticeId === null) return undefined;
+        const timer = window.setTimeout(() => { dismissNotice(noticeId); }, 4500);
+        return () => { window.clearTimeout(timer); };
+      }, [noticeId, dismissNotice]);
+      return h(React.Fragment, null,
+        h('style', { dangerouslySetInnerHTML: { __html: CSS } }),
+        notice
+          ? h('div', {
+            className: notice.tone === 'success' ? 'he-toast' : 'he-toast he-toast-error',
+            role: notice.tone === 'success' ? 'status' : 'alert',
+            'aria-live': notice.tone === 'success' ? 'polite' : 'assertive',
+          },
+          h('span', { className: 'he-toast-text' }, noticeText(notice, t)),
+          h('button', {
+            type: 'button',
+            className: 'he-toast-close',
+            title: t('banner.cancel'),
+            'aria-label': t('banner.cancel'),
+            onClick: () => dismissNotice(notice.id),
+          }, h(CloseIcon)))
+          : null);
+    }
+
+    async function apply(ctx) {
+      const locale = ctx.get('locale');
+      ctx.effect(() => locale.register(NS, { zh, en }), 'chat-history-editor: dictionaries');
+      const translate = locale.bind(NS);
+      const remote = ctx.get('remote');
+      let api = null;
+      try {
+        await remote.$mount(REMOTE);
+        api = ctx.get('remote.chatHistoryEditor') || null;
+      } catch (error) {
+        console.error('[chat-history-editor] failed to mount the Host remote:', error);
+      }
+      if (!api) console.warn('[chat-history-editor] Host service unavailable; editing actions will report an error.');
+      const sessionsService = ctx.get('sessions');
+      const conversation = ctx.get('conversation');
+      const reloadSession = async (sessionId) => {
+        const binding = sessionsService && typeof sessionsService.binding === 'function'
+          ? sessionsService.binding(sessionId)
+          : undefined;
+        const session = binding && binding.session;
+        if (!session || typeof session.disconnect !== 'function' || typeof session.open !== 'function') {
+          throw new Error('current session history could not be reloaded');
+        }
+        await session.disconnect();
+        await session.open();
+        try {
+          if (typeof sessionsService.refreshProjections === 'function') await sessionsService.refreshProjections(sessionId);
+        } catch (error) {
+          console.warn('[chat-history-editor] projection refresh failed:', error);
+        }
+      };
+      const store = createHistoryStore(api, {
+        translate,
+        sessions: sessionsService,
+        conversation,
+        reloadSession,
+      });
+      ctx.effect(() => () => { store.dispose(); }, 'chat-history-editor: edit mode');
+      ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+        name: 'conversation.chat.user-actions',
+        id: 'history-edit',
+        order: 10,
+        locale: NS,
+        inject: (sessionId) => ({
+          openEditor: (messageId) => { void store.openEditor(sessionId, messageId); },
+        }),
+      }, UserMessageActions));
+      ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+        name: 'conversation.input.overlay',
+        id: 'history-edit-banner',
+        order: 5,
+        locale: NS,
+        inject: (sessionId) => ({
+          hooks: { historyEdit: store },
+          cancelEdit: () => { store.cancelEdit(sessionId); },
+        }),
+      }, EditModeBanner));
+      ctx.slots.inject('conversation.input.placeholder', () => ctx.slots.register({
+        name: 'conversation.input.placeholder',
+        select: (owner) => {
+          const editing = store.getSnapshot().editing;
+          return editing && editing.sessionId === owner.sessionId ? 'editing' : null;
+        },
+        locale: NS,
+      }, EditPlaceholder));
+      ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+        name: 'shell.overlay',
+        id: 'history-edit-notice',
+        order: 100,
+        locale: NS,
+        inject: () => ({
+          hooks: { historyEdit: store },
+          dismissNotice: (id) => { store.dismissNotice(id); },
+        }),
+      }, NoticeOverlay));
+    }
+
+    return {
+      inject: ['slots', 'locale', 'remote', 'sessions', 'conversation'],
+      apply,
+    };
+  },
+});

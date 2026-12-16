@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish GitHub release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate release tag and package version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::Unsupported release tag '$tag'. Use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-beta.N."
+            exit 1
+          fi
+          pkg="$(node -p "require('./package.json').version")"
+          if [[ "$tag" != "v$pkg" ]]; then
+            echo "::error::package.json version '$pkg' does not match release tag '$tag'."
+            exit 1
+          fi
+          if [[ "$tag" == *-beta.* ]]; then
+            prerelease=true
+          else
+            prerelease=false
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Validated tag $tag (prerelease=$prerelease)"
+
+      - name: Check runtime files and run tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in index.js service.js rewrite.js client.js; do
+            node --check "$file"
+          done
+          node -e "for (const file of ['package.json', 'locale/en.json', 'locale/zh.json']) JSON.parse(require('node:fs').readFileSync(file, 'utf8'))"
+          node tests/test-chat-history-editor.mjs
+          node tests/test-chat-history-editor-client.mjs
+
+      - name: Build release tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          npm pack --pack-destination dist
+          tarball="$(find dist -maxdepth 1 -name '*.tgz' -print -quit)"
+          test -n "$tarball"
+          (cd dist && sha256sum "$(basename "$tarball")" > "$(basename "$tarball").sha256")
+          ls -lh dist
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--title "$TAG" --generate-notes)
+          if [[ "$PRERELEASE" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* "${args[@]}"
+          fi
+          echo "Published release $TAG"
