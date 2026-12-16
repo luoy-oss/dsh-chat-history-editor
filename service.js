@@ -289,9 +289,7 @@ export class HistoryEditService {
     if (!target) return failure('not-found', `message ${messageId} was not found in session ${sessionId}`)
     const originalContent = target.event.data.content
     const originalText = extractMessageText(originalContent)
-    if (originalText === text && parsed.attachmentParts.length === 0) {
-      return failure('unchanged', 'the message is unchanged')
-    }
+    const unchanged = originalText === text && parsed.attachmentParts.length === 0
     const originalAttachments = Array.isArray(originalContent)
       ? originalContent.filter(block => block && typeof block === 'object' && block.type !== 'text')
       : []
@@ -360,7 +358,9 @@ export class HistoryEditService {
       }
     }
 
-    const content = buildEditedContent(originalContent, text, newBlocks)
+    const content = unchanged && Array.isArray(originalContent)
+      ? structuredClone(originalContent)
+      : buildEditedContent(originalContent, text, newBlocks)
     const boundary = chooseEditBoundary(snapshot.events, target.index, messageId)
     const nextEvents = boundary >= 0 ? snapshot.events.slice(0, boundary + 1) : []
     const persistence = this.ctx.get('sessionPersistence')
@@ -455,6 +455,7 @@ export class HistoryEditService {
       sessionId,
       messageId: newMessageId,
       backupFile: path.basename(backupFile),
+      ...(unchanged ? { unchanged: true } : {}),
     }
   }
 

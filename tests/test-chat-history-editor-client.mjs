@@ -210,6 +210,24 @@ assert.deepEqual(sessionReloads, ['disconnect', 'open', 'refresh:S0'])
 assert.equal(store.getSnapshot().notice.code, 'updated')
 assert.equal(store.getSnapshot().notice.tone, 'success')
 
+// A zero-modification submission is accepted, reloads the Session, and reports that it was resent.
+currentDraft = 'prior draft'
+currentAttachmentIds = ['prior-attachment']
+editResponse = () => ({
+  ok: true,
+  value: { ok: true, inPlace: true, unchanged: true, sessionId: 'S0', messageId: 'resent-id', backupFile: 'backup.json' },
+})
+await store.openEditor('S0', 'M1')
+const resent = await fakeSession.prompt([{ type: 'text', text: 'first message' }], 'queue', undefined, 'req-resent')
+assert.equal(resent.ok, true)
+assert.equal(editCalls.length, 2)
+assert.deepEqual(editCalls[1].content, [{ type: 'text', text: 'first message' }])
+await sleep(20)
+assert.equal(store.getSnapshot().editing, null)
+assert.equal(store.getSnapshot().notice.code, 'resent')
+assert.equal(store.getSnapshot().notice.tone, 'success')
+editResponse = null
+
 // A failed edit keeps the draft and banner, retires the composer echo, and surfaces the localized reason.
 currentDraft = 'prior draft'
 currentAttachmentIds = ['prior-attachment']

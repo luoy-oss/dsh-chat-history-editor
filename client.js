@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
       'banner.title': '正在编辑之前的消息',
       'banner.attachments': '原消息的 {count} 个附件会保留：{names}',
       'banner.attachmentSeparator': '、',
+      'banner.resendHint': '未修改直接发送可重新生成',
       'banner.cancel': '取消',
       'placeholder.editing': '提出后续修改要求',
       'error.notFound': '找不到这条消息。',
@@ -59,6 +60,7 @@ window.__ModuleLoader__.load({
       'error.refreshFailed': '消息已更新，但刷新当前会话显示失败，请切换一次会话或手动刷新：{message}',
       'error.inputUnavailable': '当前会话输入框暂不可用，请切换会话后重试。',
       'notice.updated': '已更新当前会话。',
+      'notice.resent': '已按原内容重新发送当前消息。',
       'notice.loadFailed': '读取消息失败。',
     };
 
@@ -67,6 +69,7 @@ window.__ModuleLoader__.load({
       'banner.title': 'Editing a previous message',
       'banner.attachments': 'The original {count} attachment(s) will be kept: {names}',
       'banner.attachmentSeparator': ', ',
+      'banner.resendHint': 'Send unchanged to regenerate',
       'banner.cancel': 'Cancel',
       'placeholder.editing': 'Describe the changes you want',
       'error.notFound': 'This message could not be found.',
@@ -84,6 +87,7 @@ window.__ModuleLoader__.load({
       'error.refreshFailed': 'The message was updated, but refreshing this conversation failed; switch sessions once or refresh manually: {message}',
       'error.inputUnavailable': 'The composer is unavailable for this Session; switch sessions and try again.',
       'notice.updated': 'Conversation updated.',
+      'notice.resent': 'Message resent unchanged.',
       'notice.loadFailed': 'Could not load the message.',
     };
 
@@ -168,6 +172,7 @@ window.__ModuleLoader__.load({
 
     function noticeText(notice, t) {
       if (notice.code === 'updated') return t('notice.updated');
+      if (notice.code === 'resent') return t('notice.resent');
       if (notice.code === 'unavailable') return t('error.unavailable');
       if (notice.code === 'not-found') return t('error.notFound');
       if (notice.code === 'input-unavailable') return t('error.inputUnavailable');
@@ -309,6 +314,7 @@ window.__ModuleLoader__.load({
           result = { ok: false, error: { message: messageOf(error) } };
         }
         let failure = null;
+        let unchanged = false;
         if (!result.ok) {
           failure = { code: 'failed', message: result.error && result.error.message ? result.error.message : '' };
         } else {
@@ -318,6 +324,8 @@ window.__ModuleLoader__.load({
               code: value && value.code ? value.code : 'failed',
               message: value && value.message ? value.message : '',
             };
+          } else {
+            unchanged = value.unchanged === true;
           }
         }
         if (failure !== null) {
@@ -333,6 +341,7 @@ window.__ModuleLoader__.load({
           }
           return { ok: false, error: { code: failure.code || 'chat-history-editor', message: text } };
         }
+        record.unchanged = unchanged;
         if (typeof requestId === 'string' && requestId !== ''
           && typeof record.session.acceptPrompt === 'function') {
           try { record.session.acceptPrompt(requestId); } catch (error) { /* Best effort. */ }
@@ -353,7 +362,7 @@ window.__ModuleLoader__.load({
         }
         try {
           await options.reloadSession(record.sessionId);
-          showNotice('updated', 'success');
+          showNotice(record.unchanged ? 'resent' : 'updated', 'success');
         } catch (error) {
           showNotice('refresh-failed', 'error', messageOf(error));
         }
@@ -488,7 +497,7 @@ window.__ModuleLoader__.load({
             count: attachments.length,
             names: names.join(t('banner.attachmentSeparator')),
           }))
-            : null,
+            : h('span', { className: 'he-banner-note' }, t('banner.resendHint')),
         h('span', { className: 'he-banner-spacer' }),
         h('button', {
           type: 'button',

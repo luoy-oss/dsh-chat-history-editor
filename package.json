@@ -1,6 +1,6 @@
 {
   "name": "dsh-chat-history-editor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Edit sent user messages in place using the main composer, keeping original attachments and replacing the later conversation in the same Session.",

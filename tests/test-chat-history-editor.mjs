@@ -360,14 +360,36 @@ function makeWorld(t) {
   assert.equal(empty.code, 'empty')
 }
 
+// Submitting with zero modifications resends the original message in place (regenerate).
+{
+  const w = makeWorld()
+  w.agentsMap.set('S0', w.makeAgent('S0'))
+  w.sessionsMap.set('S0', w.agentsMap.get('S0').session)
+  const result = await w.service.edit({
+    sessionId: 'S0',
+    messageId: 'M1',
+    content: [{ type: 'text', text: 'first message' }],
+  })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.inPlace, true)
+  assert.equal(result.unchanged, true)
+  assert.equal(w.disposed, true)
+  assert.equal(w.followups.length, 1)
+  const sent = w.followups[0]
+  assert.equal(sent.content[0].text, 'first message')
+  assert.equal(sent.content[1].type, 'image')
+  assert.equal(sent.content[1].attachment.name, 'photo.png', 'original attachment is kept on unchanged resend')
+  const rows = readSessionArtifactRows(w.filePath)
+  assert.equal(rows.events.length, 2, 'the later conversation is still truncated for a zero-modification resend')
+  assert.equal(rows.events[1].type, 'sandbox/mode')
+  assert.equal(w.admitted.length, 0, 'no new attachments were admitted')
+}
+
 // Validation failures leave the live session and artifact untouched.
 {
   const w = makeWorld()
   w.agentsMap.set('S0', w.makeAgent('S0'))
   w.sessionsMap.set('S0', w.agentsMap.get('S0').session)
-  const unchanged = await w.service.edit({ sessionId: 'S0', messageId: 'M2', content: [{ type: 'text', text: 'second message' }] })
-  assert.equal(unchanged.ok, false)
-  assert.equal(unchanged.code, 'unchanged')
   const missing = await w.service.edit({ sessionId: 'S0', messageId: 'NOPE', content: [{ type: 'text', text: 'x' }] })
   assert.equal(missing.code, 'not-found')
   assert.equal(w.disposed, false)
