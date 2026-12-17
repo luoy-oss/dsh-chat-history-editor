@@ -74,6 +74,7 @@ const fakeSession = {
   },
   acceptPrompt(requestId) { acceptPromptCalls.push(requestId) },
   retireFailedSubmission(requestId) { retireFailedCalls.push(requestId) },
+  async resync() { sessionReloads.push('resync') },
   async disconnect() { sessionReloads.push('disconnect') },
   async open() { sessionReloads.push('open') },
 }
@@ -223,7 +224,7 @@ assert.equal(acceptPromptCalls[0], 'req-1')
 await sleep(20)
 assert.equal(store.getSnapshot().editing, null)
 assert.equal(fakeSession.prompt, originalPrompt)
-assert.deepEqual(sessionReloads, ['disconnect', 'open', 'refresh:S0'])
+assert.deepEqual(sessionReloads, ['resync', 'refresh:S0'])
 assert.equal(store.getSnapshot().notice.code, 'updated')
 assert.equal(store.getSnapshot().notice.tone, 'success')
 
@@ -301,7 +302,7 @@ await store.switchVersion('S0', newInfo, 'prev')
 assert.equal(switchCalls.length, 1)
 assert.equal(switchCalls[0].groupId, 'G1')
 assert.equal(switchCalls[0].targetVariantId, 'V1')
-assert.deepEqual(sessionReloads, ['disconnect', 'open', 'refresh:S0'])
+assert.deepEqual(sessionReloads, ['resync', 'refresh:S0'])
 assert.equal(versionCalls.length, 2, 'versions are refreshed after switching')
 assert.equal(store.getSnapshot().versionBusy, null)
 assert.equal(store.getSnapshot().notice.code, 'switched')

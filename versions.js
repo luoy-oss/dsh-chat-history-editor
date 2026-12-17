@@ -153,12 +153,14 @@ export class VersionStore {
   recordEditStart(sessionId, { targetMessageId, newMessageId, snapshotBefore, text, attachments }) {
     const index = this.readIndex(sessionId)
     const ids = anchorIds(snapshotBefore)
+    const captured = new Set()
     for (const group of index.groups) {
       for (const variant of group.variants) {
         if (!ids.has(variant.messageId)) continue
         this.writeSnapshot(sessionId, variant.id, snapshotBefore)
         variant.hasSnapshot = true
         variant.savedAt = this.now()
+        captured.add(variant.id)
       }
     }
     let group = index.groups.find(candidate => candidate.variants.some(variant => variant.messageId === targetMessageId))
@@ -179,7 +181,7 @@ export class VersionStore {
     } else {
       oldVariant = group.variants.find(variant => variant.messageId === targetMessageId)
     }
-    this.writeSnapshot(sessionId, oldVariant.id, snapshotBefore)
+    if (!captured.has(oldVariant.id)) this.writeSnapshot(sessionId, oldVariant.id, snapshotBefore)
     oldVariant.hasSnapshot = true
     oldVariant.savedAt = this.now()
     const newVariant = {

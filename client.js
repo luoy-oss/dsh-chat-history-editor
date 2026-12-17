@@ -732,11 +732,18 @@ window.__ModuleLoader__.load({
           ? sessionsService.binding(sessionId)
           : undefined;
         const session = binding && binding.session;
-        if (!session || typeof session.disconnect !== 'function' || typeof session.open !== 'function') {
+        if (!session || (typeof session.resync !== 'function'
+          && (typeof session.disconnect !== 'function' || typeof session.open !== 'function'))) {
           throw new Error('current session history could not be reloaded');
         }
-        await session.disconnect();
-        await session.open();
+        if (typeof session.resync === 'function') {
+          // Keep the old view mounted until the replacement window arrives;
+          // disconnect() clears the event source and causes a visible blank frame.
+          await session.resync();
+        } else {
+          await session.disconnect();
+          await session.open();
+        }
         try {
           if (typeof sessionsService.refreshProjections === 'function') await sessionsService.refreshProjections(sessionId);
         } catch (error) {
