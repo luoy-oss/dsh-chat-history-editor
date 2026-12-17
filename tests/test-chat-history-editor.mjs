@@ -455,8 +455,8 @@ function makeWorld(t) {
   assert.equal(first.ok, true, JSON.stringify(first))
   const listed = await w.service.versions({ sessionId: 'S0' })
   assert.equal(listed.ok, true)
-  assert.equal(listed.value.groups.length, 1)
-  const group = listed.value.groups[0]
+  assert.equal(listed.groups.length, 1)
+  const group = listed.groups[0]
   assert.equal(group.variants.length, 2)
   assert.equal(group.variants[0].messageId, 'M2')
   assert.equal(group.variants[0].index, 0)
@@ -492,7 +492,7 @@ function makeWorld(t) {
   assert.equal(rows.events.length, 16, 'original conversation restored')
   assert.equal(rows.events[13].data.id, 'M2')
   let after = await w.service.versions({ sessionId: 'S0' })
-  assert.equal(after.value.groups[0].variants[1].hasSnapshot, true, 'current edited conversation was captured before leaving it')
+  assert.equal(after.groups[0].variants[1].hasSnapshot, true, 'current edited conversation was captured before leaving it')
   w.snapshot = { session: rows.header, inheritedEventCount: 0, events: structuredClone(rows.events) }
 
   // Paging right restores the edited conversation snapshot.
@@ -517,10 +517,10 @@ function makeWorld(t) {
   })
   assert.equal(second.ok, true, JSON.stringify(second))
   const listedAgain = await w.service.versions({ sessionId: 'S0' })
-  assert.equal(listedAgain.value.groups.length, 1)
-  assert.equal(listedAgain.value.groups[0].variants.length, 3)
-  assert.equal(listedAgain.value.groups[0].variants[2].messageId, second.messageId)
-  assert.equal(listedAgain.value.groups[0].variants[2].count, 3)
+  assert.equal(listedAgain.groups.length, 1)
+  assert.equal(listedAgain.groups[0].variants.length, 3)
+  assert.equal(listedAgain.groups[0].variants[2].messageId, second.messageId)
+  assert.equal(listedAgain.groups[0].variants[2].count, 3)
 }
 
 // A live session without an agent is refused without touching storage.
@@ -548,7 +548,7 @@ function makeWorld(t) {
   assert.equal(w.resumeCalls.length, 2, 'failed resume followed by rollback restore')
   assert.equal(w.followups.length, 0)
   const versions = await w.service.versions({ sessionId: 'S0' })
-  assert.equal(versions.value.groups.length, 0, 'failed edit rolls back its pending variant')
+  assert.equal(versions.groups.length, 0, 'failed edit rolls back its pending variant')
 }
 
 // Pruning keeps only the configured number of backups per session.

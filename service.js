@@ -282,10 +282,8 @@ export class HistoryEditService {
     try {
       return {
         ok: true,
-        value: {
-          sessionId,
-          groups: this.versionStore.listVersions(sessionId),
-        },
+        sessionId,
+        groups: this.versionStore.listVersions(sessionId),
       }
     } catch (error) {
       return failure('version-failed', messageOf(error))
