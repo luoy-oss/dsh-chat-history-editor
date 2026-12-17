@@ -24,7 +24,7 @@ assert.equal(capturedService.typertRemote.serviceKey, 'chatHistoryEditor')
 assert.equal(capturedService.typertRemote.namespace, 'chatHistoryEditor')
 assert.equal(capturedService.typertRemote.service, capturedService)
 assert.equal(capturedRegister.package, 'dsh-chat-history-editor')
-assert.deepEqual(capturedRegister.invocations.map(d => d.method), ['describe', 'edit'])
+assert.deepEqual(capturedRegister.invocations.map(d => d.method), ['describe', 'edit', 'versions', 'switchVersion'])
 assert.ok(capturedRegister.invocations.every(d => d.service === 'chatHistoryEditor' && d.namespace === 'chatHistoryEditor' && d.result.mode === 'strict'))
 assert.ok(capturedEffect && typeof capturedEffect.fn === 'function')
 
@@ -82,6 +82,9 @@ const binding = { sessionId: 'S0', session: fakeSession, ctx: { scope: 'session'
 
 const describeCalls = []
 const editCalls = []
+const versionCalls = []
+const switchCalls = []
+let versionGroups = []
 let describeError = null
 let editResponse = null
 const api = {
@@ -112,6 +115,20 @@ const api = {
     editCalls.push(request)
     if (editResponse !== null) return editResponse(request)
     return { ok: true, value: { ok: true, inPlace: true, sessionId: request.sessionId, messageId: 'new-message-id', backupFile: 'backup.json' } }
+  },
+  async versions(request) {
+    versionCalls.push(request)
+    return { ok: true, value: { ok: true, sessionId: request.sessionId, groups: versionGroups } }
+  },
+  async switchVersion(request) {
+    switchCalls.push(request)
+    return {
+      ok: true,
+      value: {
+        ok: true, inPlace: true, sessionId: request.sessionId, groupId: request.groupId,
+        variantId: request.targetVariantId, messageId: 'M1', variantIndex: 0, variantCount: 2,
+      },
+    }
   },
 }
 const registrations = []
@@ -154,7 +171,7 @@ const clientCtx = {
 await plugin.apply(clientCtx)
 assert.ok(mountedContribution)
 assert.equal(mountedContribution.package, 'dsh-chat-history-editor')
-assert.deepEqual(mountedContribution.descriptors.map(d => d.method), ['describe', 'edit'])
+assert.deepEqual(mountedContribution.descriptors.map(d => d.method), ['describe', 'edit', 'versions', 'switchVersion'])
 const actionRegistration = registrations.find(item => item.options.id === 'history-edit')
 const bannerRegistration = registrations.find(item => item.options.id === 'history-edit-banner')
 const placeholderRegistration = registrations.find(item => item.options.name === 'conversation.input.placeholder')
@@ -260,5 +277,33 @@ await store.openEditor('S0', 'MISSING')
 assert.equal(store.getSnapshot().editing, null)
 assert.equal(store.getSnapshot().notice.code, 'load-failed')
 assert.match(store.getSnapshot().notice.message, /network down/)
+
+// Version paging exposes per-message pager metadata and reloads the Session after switching.
+versionCalls.length = 0
+versionGroups = [{
+  id: 'G1',
+  variants: [
+    { id: 'V1', messageId: 'M1', index: 0, count: 2 },
+    { id: 'V2', messageId: 'M1-edited', index: 1, count: 2 },
+  ],
+}]
+await store.ensureVersions('S0', true)
+const oldInfo = store.getSnapshot().versionsBySession.S0.byMessageId.M1
+const newInfo = store.getSnapshot().versionsBySession.S0.byMessageId['M1-edited']
+assert.equal(oldInfo.count, 2)
+assert.equal(oldInfo.prevVariantId, null)
+assert.equal(oldInfo.nextVariantId, 'V2')
+assert.equal(newInfo.prevVariantId, 'V1')
+assert.equal(newInfo.nextVariantId, null)
+assert.equal(versionCalls.length, 1)
+sessionReloads.length = 0
+await store.switchVersion('S0', newInfo, 'prev')
+assert.equal(switchCalls.length, 1)
+assert.equal(switchCalls[0].groupId, 'G1')
+assert.equal(switchCalls[0].targetVariantId, 'V1')
+assert.deepEqual(sessionReloads, ['disconnect', 'open', 'refresh:S0'])
+assert.equal(versionCalls.length, 2, 'versions are refreshed after switching')
+assert.equal(store.getSnapshot().versionBusy, null)
+assert.equal(store.getSnapshot().notice.code, 'switched')
 
 console.log('chat-history-editor Host apply and composer edit-mode Client tests passed')

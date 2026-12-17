@@ -62,6 +62,32 @@ for (const compressed of [false, true]) {
   assert.equal(readBack.events.length, 1)
 }
 
+// Restoring a stored variant can restore its original seeded header as well.
+{
+  const file = path.join(tmp, 'restore-seeded.jsonl')
+  const unseeded = { type: 'session', version: 4, id: 'S3', createdAt: 1, cwd: 'D:/x', isSeeded: false, delegationDepth: 0 }
+  const seeded = {
+    type: 'session', version: 4, id: 'S3', createdAt: 1, cwd: 'D:/x', parentSession: 'P',
+    isSeeded: true, origin: 'rewind', delegationDepth: 1,
+  }
+  const events = [
+    { type: 'turn/start', seq: 0, time: 1, data: { turn: 1 } },
+    { type: 'turn/end', seq: 1, time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
+  ]
+  writeArtifact(file, unseeded, events.slice(0, 1), false)
+  rewriteSessionArtifact({
+    filePath: file,
+    snapshot: { session: seeded, inheritedEventCount: 2, events },
+    events,
+    useSnapshotHeader: true,
+  })
+  const readBack = readSessionArtifactRows(file)
+  assert.equal(readBack.header.isSeeded, true)
+  assert.equal(readBack.header.parentSession, 'P')
+  assert.equal(readBack.header.origin, 'rewind')
+  assert.equal(readBack.events.length, 2)
+}
+
 // --- service.js with a fake Host ---
 function makeEvent(seq, type, extra = {}) { return { type, seq, time: 1000 + seq, ...extra } }
 function userMessage(seq, id, content) {
@@ -204,7 +230,11 @@ function makeWorld(t) {
     },
     sessionController: world.controller,
   }
-  world.service = new HistoryEditService(world.ctx, { backupDir: world.backupDir, now: () => 123456789 })
+  world.service = new HistoryEditService(world.ctx, {
+    backupDir: world.backupDir,
+    versionDir: path.join(base, 'versions'),
+    now: () => 123456789,
+  })
   return world
 }
 
@@ -415,6 +445,85 @@ function makeWorld(t) {
 }
 
 // A live session without an agent is refused without touching storage.
+// Conversation versions: editing keeps the previous conversation and paging restores either variant in place.
+{
+  const w = makeWorld()
+  const live = w.makeAgent('S0')
+  w.agentsMap.set('S0', live)
+  w.sessionsMap.set('S0', live.session)
+  const first = await w.service.edit({ sessionId: 'S0', messageId: 'M2', content: [{ type: 'text', text: 'second edited' }] })
+  assert.equal(first.ok, true, JSON.stringify(first))
+  const listed = await w.service.versions({ sessionId: 'S0' })
+  assert.equal(listed.ok, true)
+  assert.equal(listed.value.groups.length, 1)
+  const group = listed.value.groups[0]
+  assert.equal(group.variants.length, 2)
+  assert.equal(group.variants[0].messageId, 'M2')
+  assert.equal(group.variants[0].index, 0)
+  assert.equal(group.variants[0].count, 2)
+  assert.equal(group.variants[0].hasSnapshot, true)
+  assert.equal(group.variants[1].messageId, first.messageId)
+  assert.equal(group.variants[1].hasSnapshot, false)
+
+  // Simulate the edited branch receiving its new user message and later replies.
+  const editedEvents = [
+    ...readSessionArtifactRows(w.filePath).events,
+    makeEvent(9, 'user/message', {
+      surfaceOp: 'append',
+      data: {
+        id: first.messageId,
+        role: 'user',
+        content: [{ type: 'text', text: 'second edited' }],
+        source: { kind: 'user' },
+      },
+    }),
+  ]
+  w.snapshot = { session: w.snapshot.session, inheritedEventCount: 0, events: structuredClone(editedEvents) }
+
+  // Paging left restores the original conversation snapshot.
+  const switchedOld = await w.service.switchVersion({
+    sessionId: 'S0',
+    groupId: group.id,
+    targetVariantId: group.variants[0].id,
+  })
+  assert.equal(switchedOld.ok, true, JSON.stringify(switchedOld))
+  assert.equal(switchedOld.messageId, 'M2')
+  let rows = readSessionArtifactRows(w.filePath)
+  assert.equal(rows.events.length, 16, 'original conversation restored')
+  assert.equal(rows.events[13].data.id, 'M2')
+  let after = await w.service.versions({ sessionId: 'S0' })
+  assert.equal(after.value.groups[0].variants[1].hasSnapshot, true, 'current edited conversation was captured before leaving it')
+  w.snapshot = { session: rows.header, inheritedEventCount: 0, events: structuredClone(rows.events) }
+
+  // Paging right restores the edited conversation snapshot.
+  const switchedNew = await w.service.switchVersion({
+    sessionId: 'S0',
+    groupId: group.id,
+    targetVariantId: group.variants[1].id,
+  })
+  assert.equal(switchedNew.ok, true, JSON.stringify(switchedNew))
+  assert.equal(switchedNew.messageId, first.messageId)
+  rows = readSessionArtifactRows(w.filePath)
+  assert.equal(rows.events.length, editedEvents.length)
+  assert.equal(rows.events[9].data.id, first.messageId)
+  assert.equal(rows.events[0].type, 'permission/preset')
+
+  // Editing the same message again adds a third sibling version.
+  w.snapshot = { session: rows.header, inheritedEventCount: 0, events: structuredClone(rows.events) }
+  const second = await w.service.edit({
+    sessionId: 'S0',
+    messageId: first.messageId,
+    content: [{ type: 'text', text: 'second edited again' }],
+  })
+  assert.equal(second.ok, true, JSON.stringify(second))
+  const listedAgain = await w.service.versions({ sessionId: 'S0' })
+  assert.equal(listedAgain.value.groups.length, 1)
+  assert.equal(listedAgain.value.groups[0].variants.length, 3)
+  assert.equal(listedAgain.value.groups[0].variants[2].messageId, second.messageId)
+  assert.equal(listedAgain.value.groups[0].variants[2].count, 3)
+}
+
+// A live session without an agent is refused without touching storage.
 {
   const w = makeWorld()
   w.state.liveWithoutAgent = true
@@ -438,6 +547,8 @@ function makeWorld(t) {
   assert.deepEqual(fs.readFileSync(w.filePath), before, 'original artifact restored byte-for-byte')
   assert.equal(w.resumeCalls.length, 2, 'failed resume followed by rollback restore')
   assert.equal(w.followups.length, 0)
+  const versions = await w.service.versions({ sessionId: 'S0' })
+  assert.equal(versions.value.groups.length, 0, 'failed edit rolls back its pending variant')
 }
 
 // Pruning keeps only the configured number of backups per session.

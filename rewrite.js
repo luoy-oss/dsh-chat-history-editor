@@ -119,9 +119,12 @@ export function writeFileAtomic(filePath, content) {
  * @param options.snapshot - validated Session read the prefix came from.
  * @param options.events - replacement complete event log, seq 0..n-1.
  * @param options.originalBytes - artifact bytes read before disposal.
+ * @param options.useSnapshotHeader - write the header from `snapshot.session`
+ *   (used when restoring a stored conversation variant) instead of keeping the
+ *   current artifact's header bytes.
  * @returns {{ compression: string, bytes: Buffer }}
  */
-export function rewriteSessionArtifact({ filePath, snapshot, events, originalBytes }) {
+export function rewriteSessionArtifact({ filePath, snapshot, events, originalBytes, useSnapshotHeader = false }) {
   const compression = compressionOf(filePath)
   const original = originalBytes ?? fs.readFileSync(filePath)
   let headerLine
@@ -140,6 +143,16 @@ export function rewriteSessionArtifact({ filePath, snapshot, events, originalByt
   if (!headerLine.endsWith('\n')) throw new Error('session artifact header is incomplete')
 
   const inherited = snapshot.inheritedEventCount ?? 0
+  if (useSnapshotHeader) {
+    const header = { ...snapshot.session }
+    if (header.isSeeded === true && events.length < inherited) {
+      header.isSeeded = false
+      delete header.parentSession
+      delete header.origin
+    }
+    headerLine = `${JSON.stringify(header)}\n`
+    if (compression === 'zstd') headerFrame = compressFrame(headerLine)
+  }
   if (snapshot.session.isSeeded === true && events.length < inherited) {
     const header = JSON.parse(headerLine)
     header.isSeeded = false

@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { rewriteSessionArtifact, writeFileAtomic } from './rewrite.js'
+import { VersionStore, defaultVersionDir } from './versions.js'
 
 function defaultBackupDir(env = process.env) {
   const home = env.DSH_HOME && env.DSH_HOME.trim() !== ''
@@ -212,7 +213,9 @@ export class HistoryEditService {
     this.ctx = ctx
     this.now = options.now ?? Date.now
     this.backupDir = options.backupDir ?? defaultBackupDir()
+    this.versionDir = options.versionDir ?? defaultVersionDir()
     this.maxBackups = options.maxBackups ?? 5
+    this.versionStore = new VersionStore({ dir: this.versionDir, now: () => this.now() })
     this.queue = Promise.resolve()
     // Gateway discovers this visible binding on a plain provided Service.
     this.typertRemote = Object.freeze({
@@ -261,6 +264,32 @@ export class HistoryEditService {
 
   edit(request) {
     return this.enqueue(() => this.doEdit(request))
+  }
+
+  versions(request) {
+    return this.enqueue(() => this.doVersions(request))
+  }
+
+  switchVersion(request) {
+    return this.enqueue(() => this.doSwitchVersion(request))
+  }
+
+  async doVersions(request) {
+    const sessionId = request?.sessionId
+    if (typeof sessionId !== 'string' || sessionId === '') {
+      return failure('bad-request', 'sessionId is required')
+    }
+    try {
+      return {
+        ok: true,
+        value: {
+          sessionId,
+          groups: this.versionStore.listVersions(sessionId),
+        },
+      }
+    } catch (error) {
+      return failure('version-failed', messageOf(error))
+    }
   }
 
   async doEdit(request) {
@@ -380,6 +409,168 @@ export class HistoryEditService {
       return failure('backup-failed', messageOf(error))
     }
 
+    const newMessageId = randomUUID()
+    let versionRecord
+    try {
+      versionRecord = this.versionStore.recordEditStart(sessionId, {
+        targetMessageId: messageId,
+        newMessageId,
+        snapshotBefore: snapshot,
+        text,
+        attachments: attachmentInfo(originalContent),
+      })
+    } catch (error) {
+      return failure('version-failed', messageOf(error))
+    }
+    const rollbackVersion = () => {
+      if (!versionRecord) return
+      try {
+        this.versionStore.cancelEditStart(sessionId, versionRecord)
+      } catch (error) {
+        this.ctx.logger?.warn?.(`chat-history-editor: could not roll back the conversation variant: ${messageOf(error)}`)
+      }
+      versionRecord = undefined
+    }
+
+    if (liveAgent !== undefined) {
+      try {
+        await this.disposeLiveAgent(sessionId)
+      } catch (error) {
+        rollbackVersion()
+        return failure('dispose-failed', messageOf(error))
+      }
+    }
+
+    let stat
+    try { stat = await persistence.stat(sessionId) } catch { /* Fall back to the pre-disposal location. */ }
+    const filePath = stat?.location?.path ?? prePath
+    if (!isSupportedArtifactPath(filePath)) {
+      await this.resumeBestEffort(sessionId)
+      rollbackVersion()
+      return failure('unsupported', 'session storage location is unavailable')
+    }
+
+    let originalBytes
+    try {
+      originalBytes = fs.readFileSync(filePath)
+      rewriteSessionArtifact({ filePath, snapshot, events: nextEvents, originalBytes })
+    } catch (error) {
+      if (originalBytes !== undefined) {
+        try { writeFileAtomic(filePath, originalBytes) } catch { /* The rewrite may not have replaced the file. */ }
+      }
+      await this.resumeBestEffort(sessionId)
+      rollbackVersion()
+      return failure('rewrite-failed', messageOf(error))
+    }
+
+    let resumed
+    try {
+      resumed = await this.ctx.sessionController.resolveAgent(sessionId)
+    } catch (error) {
+      resumed = { error }
+    }
+    if (!resumed || resumed.error !== undefined || !resumed.agent) {
+      const reason = messageOf(resumed?.error ?? 'the session could not be resumed after rewriting')
+      try { writeFileAtomic(filePath, originalBytes) } catch (error) {
+        this.ctx.logger?.warn?.(`chat-history-editor: could not restore the original session artifact: ${messageOf(error)}`)
+      }
+      await this.resumeBestEffort(sessionId)
+      rollbackVersion()
+      return failure('resume-failed', reason)
+    }
+
+    const agent = resumed.agent
+    try {
+      const hasPending = (agent.inbox?.nextTurn?.length ?? 0) > 0 || (agent.inbox?.nextStep?.length ?? 0) > 0
+      if (hasPending && typeof agent.inbox.clear === 'function') agent.inbox.clear()
+    } catch (error) {
+      this.ctx.logger?.warn?.(`chat-history-editor: could not clear restored pending input: ${messageOf(error)}`)
+    }
+
+    const message = deepFreeze({
+      id: newMessageId,
+      role: 'user',
+      content,
+      source: {
+        kind: 'user',
+        rpcId: typeof request.requestId === 'string' && request.requestId !== '' ? request.requestId : randomUUID(),
+        ...(typeof request.clientTimeZone === 'string' && request.clientTimeZone !== ''
+          ? { clientTimeZone: request.clientTimeZone }
+          : {}),
+      },
+    })
+    try {
+      agent.followup(message)
+    } catch (error) {
+      rollbackVersion()
+      return failure('prompt-failed', messageOf(error))
+    }
+    return {
+      ok: true,
+      inPlace: true,
+      sessionId,
+      messageId: newMessageId,
+      backupFile: path.basename(backupFile),
+      ...(versionRecord ? { versionGroupId: versionRecord.groupId, versionVariantId: versionRecord.variantId } : {}),
+      ...(unchanged ? { unchanged: true } : {}),
+    }
+  }
+
+  async doSwitchVersion(request) {
+    const sessionId = request?.sessionId
+    const groupId = request?.groupId
+    const targetVariantId = request?.targetVariantId
+    if (typeof sessionId !== 'string' || sessionId === ''
+      || typeof groupId !== 'string' || groupId === ''
+      || typeof targetVariantId !== 'string' || targetVariantId === '') {
+      return failure('bad-request', 'sessionId, groupId and targetVariantId are required')
+    }
+    let snapshot
+    try {
+      snapshot = await this.ctx.sessionQuery.readSession(sessionId)
+    } catch (error) {
+      return failure('not-found', messageOf(error))
+    }
+    if (snapshot.session.origin === 'subagent') {
+      return failure('unsupported', 'subagent Sessions cannot be switched')
+    }
+
+    const agents = this.ctx.get('agents')
+    const sessions = this.ctx.get('sessions')
+    const liveAgent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
+    const liveSession = sessions && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined
+    if (liveSession !== undefined && liveAgent === undefined) {
+      return failure('session-busy', 'this session is live without an editable agent')
+    }
+    if (liveAgent !== undefined && liveAgent.status === 'running') {
+      return failure('session-running', 'wait for the current response to finish before switching versions')
+    }
+
+    let target
+    try {
+      target = this.versionStore.readTarget(sessionId, groupId, targetVariantId)
+    } catch (error) {
+      return failure('version-failed', messageOf(error))
+    }
+    if (target.error === 'not-found') {
+      return failure('version-not-found', 'the requested conversation version was not found')
+    }
+
+    try {
+      this.versionStore.captureCurrent(sessionId, snapshot, { excludeVariantIds: [targetVariantId] })
+    } catch (error) {
+      return failure('version-failed', messageOf(error))
+    }
+
+    const persistence = this.ctx.get('sessionPersistence')
+    if (!persistence) return failure('unsupported', 'session persistence is unavailable')
+    let preStat
+    try { preStat = await persistence.stat(sessionId) } catch { /* Rechecked after disposal. */ }
+    const prePath = preStat?.location?.path
+    if (prePath !== undefined && !isSupportedArtifactPath(prePath)) {
+      return failure('unsupported', 'this session storage format cannot be rewritten in place')
+    }
+
     if (liveAgent !== undefined) {
       try {
         await this.disposeLiveAgent(sessionId)
@@ -399,7 +590,13 @@ export class HistoryEditService {
     let originalBytes
     try {
       originalBytes = fs.readFileSync(filePath)
-      rewriteSessionArtifact({ filePath, snapshot, events: nextEvents, originalBytes })
+      rewriteSessionArtifact({
+        filePath,
+        snapshot: target.snapshot,
+        events: target.snapshot.events,
+        originalBytes,
+        useSnapshotHeader: true,
+      })
     } catch (error) {
       if (originalBytes !== undefined) {
         try { writeFileAtomic(filePath, originalBytes) } catch { /* The rewrite may not have replaced the file. */ }
@@ -415,7 +612,7 @@ export class HistoryEditService {
       resumed = { error }
     }
     if (!resumed || resumed.error !== undefined || !resumed.agent) {
-      const reason = messageOf(resumed?.error ?? 'the session could not be resumed after rewriting')
+      const reason = messageOf(resumed?.error ?? 'the session could not be resumed after switching versions')
       try { writeFileAtomic(filePath, originalBytes) } catch (error) {
         this.ctx.logger?.warn?.(`chat-history-editor: could not restore the original session artifact: ${messageOf(error)}`)
       }
@@ -431,31 +628,15 @@ export class HistoryEditService {
       this.ctx.logger?.warn?.(`chat-history-editor: could not clear restored pending input: ${messageOf(error)}`)
     }
 
-    const newMessageId = randomUUID()
-    const message = deepFreeze({
-      id: newMessageId,
-      role: 'user',
-      content,
-      source: {
-        kind: 'user',
-        rpcId: typeof request.requestId === 'string' && request.requestId !== '' ? request.requestId : randomUUID(),
-        ...(typeof request.clientTimeZone === 'string' && request.clientTimeZone !== ''
-          ? { clientTimeZone: request.clientTimeZone }
-          : {}),
-      },
-    })
-    try {
-      agent.followup(message)
-    } catch (error) {
-      return failure('prompt-failed', messageOf(error))
-    }
     return {
       ok: true,
       inPlace: true,
       sessionId,
-      messageId: newMessageId,
-      backupFile: path.basename(backupFile),
-      ...(unchanged ? { unchanged: true } : {}),
+      groupId,
+      variantId: target.variant.id,
+      messageId: target.variant.messageId,
+      variantIndex: target.index,
+      variantCount: target.count,
     }
   }
 

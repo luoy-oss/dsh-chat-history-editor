@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
 
     const REMOTE = Object.freeze({
       package: PACKAGE,
-      descriptors: Object.freeze([method('describe'), method('edit')]),
+      descriptors: Object.freeze([method('describe'), method('edit'), method('versions'), method('switchVersion')]),
     });
 
     const zh = {
@@ -45,23 +45,30 @@ window.__ModuleLoader__.load({
       'banner.resendHint': '未修改直接发送可重新生成',
       'banner.cancel': '取消',
       'placeholder.editing': '提出后续修改要求',
+      'pager.prev': '上一个版本',
+      'pager.next': '下一个版本',
+      'pager.label': '第 {index} / {count} 个版本',
       'error.notFound': '找不到这条消息。',
       'error.unavailable': '历史消息编辑服务不可用。',
       'error.generic': '操作失败：{message}',
       'error.badRequest': '请求参数无效。',
       'error.unsupported': '当前会话不支持原地编辑。',
       'error.sessionBusy': '会话状态异常，暂时无法原地编辑。',
+      'error.sessionRunning': '当前回复还在生成，请等待完成后再切换版本。',
       'error.backupFailed': '保存备份失败，已取消编辑：{message}',
       'error.disposeFailed': '无法暂停当前会话：{message}',
       'error.rewriteFailed': '无法改写会话记录：{message}',
       'error.resumeFailed': '改写后无法恢复会话：{message}',
       'error.promptFailed': '消息已写入，但重新发送失败：{message}',
       'error.attachmentInvalid': '附件无法添加：{message}',
+      'error.versionFailed': '会话版本操作失败：{message}',
+      'error.versionNotFound': '找不到对应的会话版本。',
       'error.refreshFailed': '消息已更新，但刷新当前会话显示失败，请切换一次会话或手动刷新：{message}',
       'error.inputUnavailable': '当前会话输入框暂不可用，请切换会话后重试。',
       'notice.updated': '已更新当前会话。',
       'notice.resent': '已按原内容重新发送当前消息。',
       'notice.loadFailed': '读取消息失败。',
+      'notice.switched': '已切换会话版本。',
     };
 
     const en = {
@@ -72,23 +79,30 @@ window.__ModuleLoader__.load({
       'banner.resendHint': 'Send unchanged to regenerate',
       'banner.cancel': 'Cancel',
       'placeholder.editing': 'Describe the changes you want',
+      'pager.prev': 'Previous version',
+      'pager.next': 'Next version',
+      'pager.label': 'Version {index} of {count}',
       'error.notFound': 'This message could not be found.',
       'error.unavailable': 'The history editing service is unavailable.',
       'error.generic': 'Failed: {message}',
       'error.badRequest': 'The request is invalid.',
       'error.unsupported': 'This Session cannot be edited in place.',
       'error.sessionBusy': 'This Session is in an unexpected state and cannot be edited right now.',
+      'error.sessionRunning': 'A reply is still generating; wait for it to finish before switching versions.',
       'error.backupFailed': 'Could not save a backup; editing was cancelled: {message}',
       'error.disposeFailed': 'Could not pause the current Session: {message}',
       'error.rewriteFailed': 'Could not rewrite the Session history: {message}',
       'error.resumeFailed': 'Could not restore the Session after rewriting it: {message}',
       'error.promptFailed': 'The message was written, but resending it failed: {message}',
       'error.attachmentInvalid': 'Could not add the attachment: {message}',
+      'error.versionFailed': 'Conversation version operation failed: {message}',
+      'error.versionNotFound': 'The requested conversation version could not be found.',
       'error.refreshFailed': 'The message was updated, but refreshing this conversation failed; switch sessions once or refresh manually: {message}',
       'error.inputUnavailable': 'The composer is unavailable for this Session; switch sessions and try again.',
       'notice.updated': 'Conversation updated.',
       'notice.resent': 'Message resent unchanged.',
       'notice.loadFailed': 'Could not load the message.',
+      'notice.switched': 'Conversation version switched.',
     };
 
     const CSS = [
@@ -97,6 +111,13 @@ window.__ModuleLoader__.load({
       '.he-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
       '.he-action:disabled{opacity:.35;cursor:default}',
       '.he-action svg{flex:none;width:calc(15px + var(--dsh-content-font-delta,0px));height:calc(15px + var(--dsh-content-font-delta,0px))}',
+      '.he-pager{display:inline-flex;align-items:center;gap:2px;margin-left:2px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px;white-space:nowrap}',
+      '.he-pager-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;padding:0;border:none;border-radius:6px;background:transparent;color:inherit;cursor:pointer}',
+      '.he-pager-button:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
+      '.he-pager-button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.he-pager-button:disabled{opacity:.3;cursor:default}',
+      '.he-pager-button svg{width:12px;height:12px}',
+      '.he-pager-label{min-width:34px;text-align:center;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);user-select:none}',
       '.he-banner{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;box-sizing:border-box;height:40px;padding:0 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;cursor:default}',
       '[data-composer-card]:has(.he-banner){padding-top:48px}',
       '.he-banner-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--dsw-alias-label-secondary)}',
@@ -148,6 +169,19 @@ window.__ModuleLoader__.load({
       h('path', { d: 'M12 4l-8 8' }));
     }
 
+    function ChevronIcon({ direction }) {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.5,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      }, h('path', { d: direction === 'prev' ? 'M10 3.5L5.5 8 10 12.5' : 'M6 3.5L10.5 8 6 12.5' }));
+    }
+
     function messageOf(error) {
       return error && error.message ? error.message : String(error);
     }
@@ -159,12 +193,15 @@ window.__ModuleLoader__.load({
         case 'bad-request': return t('error.badRequest');
         case 'unsupported': return t('error.unsupported');
         case 'session-busy': return t('error.sessionBusy');
+        case 'session-running': return t('error.sessionRunning');
         case 'backup-failed': return t('error.backupFailed', { message: error.message || '' });
         case 'dispose-failed': return t('error.disposeFailed', { message: error.message || '' });
         case 'rewrite-failed': return t('error.rewriteFailed', { message: error.message || '' });
         case 'resume-failed': return t('error.resumeFailed', { message: error.message || '' });
         case 'prompt-failed': return t('error.promptFailed', { message: error.message || '' });
         case 'attachment-invalid': return t('error.attachmentInvalid', { message: error.message || '' });
+        case 'version-failed': return t('error.versionFailed', { message: error.message || '' });
+        case 'version-not-found': return t('error.versionNotFound');
         case 'not-found': return t('error.notFound');
         default: return error.message ? t('error.generic', { message: error.message }) : t('error.generic', { message: error.code || 'unknown' });
       }
@@ -173,6 +210,8 @@ window.__ModuleLoader__.load({
     function noticeText(notice, t) {
       if (notice.code === 'updated') return t('notice.updated');
       if (notice.code === 'resent') return t('notice.resent');
+      if (notice.code === 'switched') return t('notice.switched');
+      if (notice.code === 'edit-failed') return notice.message || t('error.generic', { message: '' });
       if (notice.code === 'unavailable') return t('error.unavailable');
       if (notice.code === 'not-found') return t('error.notFound');
       if (notice.code === 'input-unavailable') return t('error.inputUnavailable');
@@ -193,11 +232,13 @@ window.__ModuleLoader__.load({
 
     function createHistoryStore(api, options) {
       const t = options.translate;
-      let state = { editing: null, notice: null };
+      let state = { editing: null, notice: null, versionsBySession: {}, versionBusy: null };
       const listeners = new Set();
       let noticeSeq = 0;
       let editSeq = 0;
       let current = null;
+      const versionLoads = new Map();
+      const versionLoaded = new Set();
 
       function getSnapshot() {
         return state;
@@ -233,6 +274,100 @@ window.__ModuleLoader__.load({
       function showNotice(code, tone, message) {
         const id = ++noticeSeq;
         publish({ ...state, notice: { id, code, tone: tone || 'error', message: message || '' } });
+      }
+
+      async function ensureVersions(sessionId, force) {
+        if (!api || typeof api.versions !== 'function' || !sessionId) return;
+        if (force !== true && versionLoaded.has(sessionId)) return;
+        if (versionLoads.has(sessionId)) return versionLoads.get(sessionId);
+        const promise = (async () => {
+          let result;
+          try {
+            result = await api.versions({ sessionId });
+          } catch (error) {
+            return;
+          }
+          if (!result || !result.ok) return;
+          const value = result.value;
+          if (!value || value.ok === false) return;
+          const byMessageId = {};
+          const groups = [];
+          for (const group of Array.isArray(value.groups) ? value.groups : []) {
+            if (!group || typeof group.id !== 'string') continue;
+            const variants = Array.isArray(group.variants) ? group.variants : [];
+            variants.forEach((variant, index) => {
+              if (!variant || typeof variant.messageId !== 'string' || typeof variant.id !== 'string') return;
+              byMessageId[variant.messageId] = {
+                sessionId,
+                groupId: group.id,
+                variantId: variant.id,
+                index,
+                count: variants.length,
+                prevVariantId: index > 0 ? variants[index - 1].id : null,
+                nextVariantId: index < variants.length - 1 ? variants[index + 1].id : null,
+              };
+            });
+            groups.push({ ...group, variants });
+          }
+          versionLoaded.add(sessionId);
+          publish({
+            ...state,
+            versionsBySession: { ...state.versionsBySession, [sessionId]: { groups, byMessageId } },
+          });
+        })();
+        versionLoads.set(sessionId, promise);
+        try {
+          await promise;
+        } finally {
+          versionLoads.delete(sessionId);
+        }
+      }
+
+      async function switchVersion(sessionId, info, direction) {
+        if (!api || typeof api.switchVersion !== 'function') {
+          showNotice('unavailable', 'error');
+          return;
+        }
+        if (state.versionBusy !== null || current !== null || !info) return;
+        const targetVariantId = direction === 'prev' ? info.prevVariantId : info.nextVariantId;
+        if (!targetVariantId) return;
+        publish({ ...state, versionBusy: sessionId });
+        let result;
+        try {
+          result = await api.switchVersion({
+            sessionId,
+            groupId: info.groupId,
+            targetVariantId,
+          });
+        } catch (error) {
+          result = { ok: false, error: { message: messageOf(error) } };
+        }
+        let failure = null;
+        if (!result.ok) {
+          failure = { code: 'failed', message: result.error && result.error.message ? result.error.message : '' };
+        } else {
+          const value = result.value;
+          if (!value || value.ok === false) {
+            failure = {
+              code: value && value.code ? value.code : 'failed',
+              message: value && value.message ? value.message : '',
+            };
+          }
+        }
+        if (failure !== null) {
+          publish({ ...state, versionBusy: null });
+          showNotice('edit-failed', 'error', editErrorText(failure, t));
+          return;
+        }
+        try {
+          await options.reloadSession(sessionId);
+          await ensureVersions(sessionId, true);
+          publish({ ...state, versionBusy: null });
+          showNotice('switched', 'success');
+        } catch (error) {
+          publish({ ...state, versionBusy: null });
+          showNotice('refresh-failed', 'error', messageOf(error));
+        }
       }
 
       function restorePrompt(record) {
@@ -362,6 +497,7 @@ window.__ModuleLoader__.load({
         }
         try {
           await options.reloadSession(record.sessionId);
+          await ensureVersions(record.sessionId, true);
           showNotice(record.unchanged ? 'resent' : 'updated', 'success');
         } catch (error) {
           showNotice('refresh-failed', 'error', messageOf(error));
@@ -463,23 +599,60 @@ window.__ModuleLoader__.load({
         subscribe,
         openEditor,
         cancelEdit,
+        ensureVersions,
+        switchVersion,
         dismissNotice,
         dispose,
       };
     }
 
-    function UserMessageActions({ messageId, openEditor, t }) {
-      return h('button', {
-        type: 'button',
-        className: 'he-action',
-        title: t('action.edit'),
-        'aria-label': t('action.edit'),
-        onClick: () => openEditor(messageId),
-      }, h(PencilIcon));
+    function UserMessageActions({ messageId, openEditor, useHistoryEdit, switchVersion, useSession, t }) {
+      const info = useHistoryEdit(state => {
+        for (const versions of Object.values(state.versionsBySession || {})) {
+          if (versions && versions.byMessageId && versions.byMessageId[messageId]) {
+            return versions.byMessageId[messageId];
+          }
+        }
+        return null;
+      });
+      const busy = useHistoryEdit(state => state.versionBusy !== null || state.editing !== null);
+      const running = useSession(s => s.running);
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button',
+          className: 'he-action',
+          title: t('action.edit'),
+          'aria-label': t('action.edit'),
+          onClick: () => openEditor(messageId),
+        }, h(PencilIcon)),
+        info && info.count > 1
+          ? h('span', { className: 'he-pager', role: 'group', 'aria-label': t('pager.label', { index: info.index + 1, count: info.count }) },
+            h('button', {
+              type: 'button',
+              className: 'he-pager-button',
+              title: t('pager.prev'),
+              'aria-label': t('pager.prev'),
+              disabled: busy || running || !info.prevVariantId,
+              onClick: () => switchVersion(info, 'prev'),
+            }, h(ChevronIcon, { direction: 'prev' })),
+            h('span', { className: 'he-pager-label', title: t('pager.label', { index: info.index + 1, count: info.count }) },
+              `${info.index + 1} / ${info.count}`),
+            h('button', {
+              type: 'button',
+              className: 'he-pager-button',
+              title: t('pager.next'),
+              'aria-label': t('pager.next'),
+              disabled: busy || running || !info.nextVariantId,
+              onClick: () => switchVersion(info, 'next'),
+            }, h(ChevronIcon, { direction: 'next' })))
+          : null);
     }
 
-    function EditModeBanner({ sessionId, useHistoryEdit, cancelEdit, t }) {
+    function EditModeBanner({ sessionId, useHistoryEdit, cancelEdit, ensureVersions, t }) {
       const editing = useHistoryEdit(state => state.editing);
+      React.useEffect(() => {
+        if (sessionId) void ensureVersions(sessionId);
+      }, [sessionId, ensureVersions]);
       if (!editing || editing.sessionId !== sessionId) return null;
       const attachments = Array.isArray(editing.attachments) ? editing.attachments : [];
       const names = attachments.map(item => item && typeof item.name === 'string' && item.name !== '' ? item.name : 'attachment');
@@ -583,7 +756,9 @@ window.__ModuleLoader__.load({
         order: 10,
         locale: NS,
         inject: (sessionId) => ({
+          hooks: { historyEdit: store },
           openEditor: (messageId) => { void store.openEditor(sessionId, messageId); },
+          switchVersion: (info, direction) => { void store.switchVersion(sessionId, info, direction); },
         }),
       }, UserMessageActions));
       ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
@@ -594,6 +769,7 @@ window.__ModuleLoader__.load({
         inject: (sessionId) => ({
           hooks: { historyEdit: store },
           cancelEdit: () => { store.cancelEdit(sessionId); },
+          ensureVersions: store.ensureVersions,
         }),
       }, EditModeBanner));
       ctx.slots.inject('conversation.input.placeholder', () => ctx.slots.register({

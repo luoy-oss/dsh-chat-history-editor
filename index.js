@@ -38,6 +38,8 @@ function method(name) {
 export const DESCRIPTORS = Object.freeze([
   method('describe'),
   method('edit'),
+  method('versions'),
+  method('switchVersion'),
 ])
 
 export const name = 'chat-history-editor'

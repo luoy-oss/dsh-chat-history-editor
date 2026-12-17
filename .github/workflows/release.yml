@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in index.js service.js rewrite.js client.js; do
+          for file in index.js service.js rewrite.js versions.js client.js; do
             node --check "$file"
           done
           node -e "for (const file of ['package.json', 'locale/en.json', 'locale/zh.json']) JSON.parse(require('node:fs').readFileSync(file, 'utf8'))"
