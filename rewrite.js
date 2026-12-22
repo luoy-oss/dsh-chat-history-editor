@@ -144,7 +144,9 @@ export function rewriteSessionArtifact({ filePath, snapshot, events, originalByt
 
   const inherited = snapshot.inheritedEventCount ?? 0
   if (useSnapshotHeader) {
-    const header = { ...snapshot.session }
+    // SessionHeader snapshots omit the artifact's `type: "session"` envelope;
+    // restore it so persistence still recognises the rewritten artifact.
+    const header = { type: 'session', ...snapshot.session }
     if (header.isSeeded === true && events.length < inherited) {
       header.isSeeded = false
       delete header.parentSession

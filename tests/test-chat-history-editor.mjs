@@ -67,7 +67,7 @@ for (const compressed of [false, true]) {
   const file = path.join(tmp, 'restore-seeded.jsonl')
   const unseeded = { type: 'session', version: 4, id: 'S3', createdAt: 1, cwd: 'D:/x', isSeeded: false, delegationDepth: 0 }
   const seeded = {
-    type: 'session', version: 4, id: 'S3', createdAt: 1, cwd: 'D:/x', parentSession: 'P',
+    version: 4, id: 'S3', createdAt: 1, cwd: 'D:/x', parentSession: 'P',
     isSeeded: true, origin: 'rewind', delegationDepth: 1,
   }
   const events = [
@@ -82,6 +82,7 @@ for (const compressed of [false, true]) {
     useSnapshotHeader: true,
   })
   const readBack = readSessionArtifactRows(file)
+  assert.equal(readBack.header.type, 'session')
   assert.equal(readBack.header.isSeeded, true)
   assert.equal(readBack.header.parentSession, 'P')
   assert.equal(readBack.header.origin, 'rewind')
@@ -219,7 +220,12 @@ function makeWorld(t) {
   }
   world.ctx = {
     logger: { warn() {} },
-    sessionQuery: { async readSession(id) { return { session: world.snapshot.session, inheritedEventCount: world.snapshot.inheritedEventCount, events: structuredClone(world.snapshot.events) } } },
+    sessionQuery: {
+      async readSession(id) {
+        const { type: _type, ...session } = world.snapshot.session
+        return { session, inheritedEventCount: world.snapshot.inheritedEventCount, events: structuredClone(world.snapshot.events) }
+      },
+    },
     get(name) {
       if (name === 'agents') return world.agents
       if (name === 'sessions') return world.sessions
@@ -489,6 +495,7 @@ function makeWorld(t) {
   assert.equal(switchedOld.ok, true, JSON.stringify(switchedOld))
   assert.equal(switchedOld.messageId, 'M2')
   let rows = readSessionArtifactRows(w.filePath)
+  assert.equal(rows.header.type, 'session', 'restored artifact keeps the session header envelope')
   assert.equal(rows.events.length, 16, 'original conversation restored')
   assert.equal(rows.events[13].data.id, 'M2')
   let after = await w.service.versions({ sessionId: 'S0' })
