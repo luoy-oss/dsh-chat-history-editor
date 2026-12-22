@@ -575,5 +575,26 @@ function makeWorld(t) {
   assert.equal(fs.readdirSync(w.backupDir).filter(name => name.endsWith('.json')).length, 2)
 }
 
+// The rewrite waits for the previous persistence writer to release its handle.
+{
+  const w = makeWorld()
+  let attempts = 0
+  let closed = 0
+  const persistence = {
+    async open() {
+      attempts++
+      if (attempts === 1) {
+        const error = new Error('writer still draining')
+        error.name = 'SessionAlreadyOwnedError'
+        throw error
+      }
+      return { async close() { closed++ } }
+    },
+  }
+  await w.service.waitForSessionWriter('S0', persistence)
+  assert.equal(attempts, 2)
+  assert.equal(closed, 1)
+}
+
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log('chat-history-editor rewrite and in-place service tests passed')

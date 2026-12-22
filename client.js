@@ -360,7 +360,7 @@ window.__ModuleLoader__.load({
           return;
         }
         try {
-          await options.reloadSession(sessionId);
+          await options.reloadSession(sessionId, { fullReset: true });
           await ensureVersions(sessionId, true);
           publish({ ...state, versionBusy: null });
           showNotice('switched', 'success');
@@ -727,7 +727,7 @@ window.__ModuleLoader__.load({
       if (!api) console.warn('[chat-history-editor] Host service unavailable; editing actions will report an error.');
       const sessionsService = ctx.get('sessions');
       const conversation = ctx.get('conversation');
-      const reloadSession = async (sessionId) => {
+      const reloadSession = async (sessionId, reloadOptions = {}) => {
         const binding = sessionsService && typeof sessionsService.binding === 'function'
           ? sessionsService.binding(sessionId)
           : undefined;
@@ -736,7 +736,7 @@ window.__ModuleLoader__.load({
           && (typeof session.disconnect !== 'function' || typeof session.open !== 'function'))) {
           throw new Error('current session history could not be reloaded');
         }
-        if (typeof session.resync === 'function') {
+        if (reloadOptions.fullReset !== true && typeof session.resync === 'function') {
           // Keep the old view mounted until the replacement window arrives;
           // disconnect() clears the event source and causes a visible blank frame.
           await session.resync();

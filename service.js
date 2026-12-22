@@ -438,6 +438,13 @@ export class HistoryEditService {
         return failure('dispose-failed', messageOf(error))
       }
     }
+    try {
+      await this.waitForSessionWriter(sessionId, persistence)
+    } catch (error) {
+      await this.resumeBestEffort(sessionId)
+      rollbackVersion()
+      return failure('dispose-failed', messageOf(error))
+    }
 
     let stat
     try { stat = await persistence.stat(sessionId) } catch { /* Fall back to the pre-disposal location. */ }
@@ -576,6 +583,12 @@ export class HistoryEditService {
         return failure('dispose-failed', messageOf(error))
       }
     }
+    try {
+      await this.waitForSessionWriter(sessionId, persistence)
+    } catch (error) {
+      await this.resumeBestEffort(sessionId)
+      return failure('dispose-failed', messageOf(error))
+    }
 
     let stat
     try { stat = await persistence.stat(sessionId) } catch { /* Fall back to the pre-disposal location. */ }
@@ -682,6 +695,38 @@ export class HistoryEditService {
       throw new Error('the live session is still published after disposal')
     }
     return true
+  }
+
+  /**
+   * Wait until the previous live Session's persistence writer has drained and
+   * released its handle before direct artifact rewriting. DSH closes the writer
+   * asynchronously on `session/disposed`; rewriting while it is still draining
+   * can let buffered old events land in the newly written file.
+   */
+  async waitForSessionWriter(sessionId, persistence) {
+    if (!persistence || typeof persistence.open !== 'function') return
+    const deadline = Date.now() + 3000
+    let lastError
+    while (Date.now() < deadline) {
+      try {
+        const handle = await persistence.open(sessionId, 'write')
+        try {
+          await handle.close()
+        } catch (error) {
+          throw error
+        }
+        return
+      } catch (error) {
+        lastError = error
+        if (error && (error.name === 'SessionAlreadyOwnedError'
+          || error.name === 'SessionPersistenceNotFoundError')) {
+          await new Promise(resolve => setTimeout(resolve, 25))
+          continue
+        }
+        throw error
+      }
+    }
+    throw lastError ?? new Error('the session persistence writer did not settle')
   }
 
   /**
