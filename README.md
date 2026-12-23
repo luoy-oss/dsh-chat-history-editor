@@ -74,7 +74,7 @@ dsh plugin add https://github.com/luoy-oss/dsh-chat-history-editor/releases/down
 - 翻页会**原地切换当前 Session 的完整对话内容**并刷新视图，不新建 Session、不产生侧栏分支。
 - 离开一个版本时，插件会把当前对话（包括之后新增的消息和助手回复）保存回该版本；因此每个版本都保留自己的后续对话。
 - 翻页时如果当前回复仍在生成，会提示等待完成后再切换，避免把未完成的回合存进版本快照。
-- 版本索引和压缩快照保存在 `$DSH_HOME/chat-history-editor/versions/<sessionId>/`，与备份目录分开；目前不会自动清理版本快照，删除会话版本记录前请先确认不再需要。
+- 版本索引和快照保存在 `$DSH_HOME/chat-history-editor/versions/<sessionId>/`，与备份目录分开；新快照使用原始会话 artifact 二进制副本（`.session`），旧 JSON 快照会在首次切换时自动转换。目前不会自动清理版本快照，删除会话版本记录前请先确认不再需要。
 
 ## 行为说明
 

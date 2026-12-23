@@ -410,10 +410,9 @@ export class HistoryEditService {
     const newMessageId = randomUUID()
     let versionRecord
     try {
-      versionRecord = this.versionStore.recordEditStart(sessionId, {
+      versionRecord = this.versionStore.registerEditStart(sessionId, {
         targetMessageId: messageId,
         newMessageId,
-        snapshotBefore: snapshot,
         text,
         attachments: attachmentInfo(originalContent),
       })
@@ -458,11 +457,28 @@ export class HistoryEditService {
     let originalBytes
     try {
       originalBytes = fs.readFileSync(filePath)
+    } catch (error) {
+      await this.resumeBestEffort(sessionId)
+      rollbackVersion()
+      return failure('rewrite-failed', messageOf(error))
+    }
+    try {
+      const saved = this.versionStore.saveVariantRaw(
+        sessionId,
+        versionRecord.groupId,
+        versionRecord.oldVariantId,
+        originalBytes,
+      )
+      if (!saved) throw new Error('the previous conversation variant could not be saved')
+    } catch (error) {
+      await this.resumeBestEffort(sessionId)
+      rollbackVersion()
+      return failure('version-failed', messageOf(error))
+    }
+    try {
       rewriteSessionArtifact({ filePath, snapshot, events: nextEvents, originalBytes })
     } catch (error) {
-      if (originalBytes !== undefined) {
-        try { writeFileAtomic(filePath, originalBytes) } catch { /* The rewrite may not have replaced the file. */ }
-      }
+      try { writeFileAtomic(filePath, originalBytes) } catch { /* The rewrite may not have replaced the file. */ }
       await this.resumeBestEffort(sessionId)
       rollbackVersion()
       return failure('rewrite-failed', messageOf(error))
@@ -525,19 +541,15 @@ export class HistoryEditService {
     const sessionId = request?.sessionId
     const groupId = request?.groupId
     const targetVariantId = request?.targetVariantId
+    const fromVariantId = request?.fromVariantId
     if (typeof sessionId !== 'string' || sessionId === ''
       || typeof groupId !== 'string' || groupId === ''
-      || typeof targetVariantId !== 'string' || targetVariantId === '') {
-      return failure('bad-request', 'sessionId, groupId and targetVariantId are required')
+      || typeof targetVariantId !== 'string' || targetVariantId === ''
+      || typeof fromVariantId !== 'string' || fromVariantId === '') {
+      return failure('bad-request', 'sessionId, groupId, fromVariantId and targetVariantId are required')
     }
-    let snapshot
-    try {
-      snapshot = await this.ctx.sessionQuery.readSession(sessionId)
-    } catch (error) {
-      return failure('not-found', messageOf(error))
-    }
-    if (snapshot.session.origin === 'subagent') {
-      return failure('unsupported', 'subagent Sessions cannot be switched')
+    if (fromVariantId === targetVariantId) {
+      return failure('bad-request', 'the selected version is already active')
     }
 
     const agents = this.ctx.get('agents')
@@ -551,29 +563,34 @@ export class HistoryEditService {
       return failure('session-running', 'wait for the current response to finish before switching versions')
     }
 
+    const persistence = this.ctx.get('sessionPersistence')
+    if (!persistence) return failure('unsupported', 'session persistence is unavailable')
+    let preStat
+    try { preStat = await persistence.stat(sessionId) } catch { /* Rechecked after writer release. */ }
+    if (preStat === undefined) return failure('not-found', 'the session is no longer stored')
+    if (preStat.header?.origin === 'subagent') {
+      return failure('unsupported', 'subagent Sessions cannot be switched')
+    }
+    const prePath = preStat.location?.path
+    if (prePath !== undefined && !isSupportedArtifactPath(prePath)) {
+      return failure('unsupported', 'this session storage format cannot be rewritten in place')
+    }
+
     let target
+    let fromExists = false
     try {
       target = this.versionStore.readTarget(sessionId, groupId, targetVariantId)
+      if (target.error !== 'not-found') {
+        fromExists = this.versionStore.hasVariant(sessionId, groupId, fromVariantId)
+      }
     } catch (error) {
       return failure('version-failed', messageOf(error))
     }
     if (target.error === 'not-found') {
       return failure('version-not-found', 'the requested conversation version was not found')
     }
-
-    try {
-      this.versionStore.captureCurrent(sessionId, snapshot, { excludeVariantIds: [targetVariantId] })
-    } catch (error) {
-      return failure('version-failed', messageOf(error))
-    }
-
-    const persistence = this.ctx.get('sessionPersistence')
-    if (!persistence) return failure('unsupported', 'session persistence is unavailable')
-    let preStat
-    try { preStat = await persistence.stat(sessionId) } catch { /* Rechecked after disposal. */ }
-    const prePath = preStat?.location?.path
-    if (prePath !== undefined && !isSupportedArtifactPath(prePath)) {
-      return failure('unsupported', 'this session storage format cannot be rewritten in place')
+    if (!fromExists) {
+      return failure('version-not-found', 'the current conversation version was not found')
     }
 
     if (liveAgent !== undefined) {
@@ -601,17 +618,45 @@ export class HistoryEditService {
     let originalBytes
     try {
       originalBytes = fs.readFileSync(filePath)
-      rewriteSessionArtifact({
-        filePath,
-        snapshot: target.snapshot,
-        events: target.snapshot.events,
-        originalBytes,
-        useSnapshotHeader: true,
-      })
     } catch (error) {
-      if (originalBytes !== undefined) {
-        try { writeFileAtomic(filePath, originalBytes) } catch { /* The rewrite may not have replaced the file. */ }
+      await this.resumeBestEffort(sessionId)
+      return failure('rewrite-failed', messageOf(error))
+    }
+
+    // Save the currently visible branch with one binary artifact copy instead
+    // of JSON-stringifying and compressing every visible group variant.
+    try {
+      const saved = this.versionStore.saveVariantRaw(sessionId, groupId, fromVariantId, originalBytes)
+      if (!saved) throw new Error('the current conversation variant could not be saved')
+    } catch (error) {
+      await this.resumeBestEffort(sessionId)
+      return failure('version-failed', messageOf(error))
+    }
+
+    try {
+      if (target.snapshot.kind === 'raw') {
+        writeFileAtomic(filePath, target.snapshot.bytes)
+      } else {
+        const legacy = target.snapshot
+        const rewritten = rewriteSessionArtifact({
+          filePath,
+          snapshot: {
+            session: legacy.session,
+            inheritedEventCount: legacy.inheritedEventCount,
+            events: legacy.events,
+          },
+          events: legacy.events,
+          originalBytes,
+          useSnapshotHeader: true,
+        })
+        try {
+          this.versionStore.saveVariantRaw(sessionId, groupId, targetVariantId, rewritten.bytes)
+        } catch (error) {
+          this.ctx.logger?.warn?.(`chat-history-editor: could not cache the restored version: ${messageOf(error)}`)
+        }
       }
+    } catch (error) {
+      try { writeFileAtomic(filePath, originalBytes) } catch { /* The rewrite may not have replaced the file. */ }
       await this.resumeBestEffort(sessionId)
       return failure('rewrite-failed', messageOf(error))
     }
@@ -650,7 +695,6 @@ export class HistoryEditService {
       variantCount: target.count,
     }
   }
-
   saveBackup(snapshot) {
     fs.mkdirSync(this.backupDir, { recursive: true })
     const createdAt = this.now()
@@ -704,7 +748,28 @@ export class HistoryEditService {
    * can let buffered old events land in the newly written file.
    */
   async waitForSessionWriter(sessionId, persistence) {
-    if (!persistence || typeof persistence.open !== 'function') return
+    if (!persistence) return
+    // The JSONL backend exposes its live writer table internally. Waiting on
+    // that handle's close does not re-open or re-validate the whole session
+    // log (which costs seconds on long conversations).
+    const tracker = persistence.tracker
+    if (tracker && tracker.writers instanceof Map) {
+      const deadline = Date.now() + 3000
+      while (Date.now() < deadline) {
+        const writer = tracker.writers.get(sessionId)
+        if (writer === undefined) return
+        const closing = typeof writer?.closeCompletion === 'object' || typeof writer?.closeCompletion === 'function'
+          ? writer.closeCompletion
+          : undefined
+        if (closing) {
+          await closing
+          continue
+        }
+        await new Promise(resolve => setTimeout(resolve, 5))
+      }
+      throw new Error('the session persistence writer did not settle')
+    }
+    if (typeof persistence.open !== 'function') return
     const deadline = Date.now() + 3000
     let lastError
     while (Date.now() < deadline) {

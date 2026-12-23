@@ -485,11 +485,13 @@ function makeWorld(t) {
     }),
   ]
   w.snapshot = { session: w.snapshot.session, inheritedEventCount: 0, events: structuredClone(editedEvents) }
+  writeArtifact(w.filePath, w.snapshot.session, editedEvents, true)
 
   // Paging left restores the original conversation snapshot.
   const switchedOld = await w.service.switchVersion({
     sessionId: 'S0',
     groupId: group.id,
+    fromVariantId: group.variants[1].id,
     targetVariantId: group.variants[0].id,
   })
   assert.equal(switchedOld.ok, true, JSON.stringify(switchedOld))
@@ -506,6 +508,7 @@ function makeWorld(t) {
   const switchedNew = await w.service.switchVersion({
     sessionId: 'S0',
     groupId: group.id,
+    fromVariantId: group.variants[0].id,
     targetVariantId: group.variants[1].id,
   })
   assert.equal(switchedNew.ok, true, JSON.stringify(switchedNew))

@@ -337,6 +337,7 @@ window.__ModuleLoader__.load({
           result = await api.switchVersion({
             sessionId,
             groupId: info.groupId,
+            fromVariantId: info.variantId,
             targetVariantId,
           });
         } catch (error) {

@@ -66,6 +66,10 @@ export class VersionStore {
     return path.join(this.sessionDir(sessionId), `${variantId}.json.zst`)
   }
 
+  rawSnapshotPath(sessionId, variantId) {
+    return path.join(this.sessionDir(sessionId), `${variantId}.session`)
+  }
+
   readIndex(sessionId) {
     let text
     try {
@@ -111,11 +115,36 @@ export class VersionStore {
   }
 
   removeSnapshot(sessionId, variantId) {
-    try {
-      fs.unlinkSync(this.snapshotPath(sessionId, variantId))
-    } catch (error) {
-      if (!error || error.code !== 'ENOENT') throw error
+    for (const file of [this.rawSnapshotPath(sessionId, variantId), this.snapshotPath(sessionId, variantId)]) {
+      try {
+        fs.unlinkSync(file)
+      } catch (error) {
+        if (!error || error.code !== 'ENOENT') throw error
+      }
     }
+  }
+
+  /** Save the current session artifact bytes directly for one variant. */
+  saveVariantRaw(sessionId, groupId, variantId, bytes) {
+    const index = this.readIndex(sessionId)
+    const group = index.groups.find(candidate => candidate.id === groupId)
+    if (group === undefined) return false
+    const variant = group.variants.find(candidate => candidate.id === variantId)
+    if (variant === undefined) return false
+    fs.mkdirSync(this.sessionDir(sessionId), { recursive: true })
+    writeFileAtomic(this.rawSnapshotPath(sessionId, variantId), bytes)
+    variant.hasSnapshot = true
+    variant.savedAt = this.now()
+    variant.snapshotFormat = 'raw'
+    index.updatedAt = this.now()
+    this.writeIndex(sessionId, index)
+    return true
+  }
+
+  hasVariant(sessionId, groupId, variantId) {
+    const index = this.readIndex(sessionId)
+    const group = index.groups.find(candidate => candidate.id === groupId)
+    return group !== undefined && group.variants.some(candidate => candidate.id === variantId)
   }
 
   /**
@@ -203,6 +232,49 @@ export class VersionStore {
     }
   }
 
+  /**
+   * Register one edit without copying snapshots yet. The caller saves the
+   * pre-edit artifact bytes for `oldVariantId` after the previous writer has
+   * drained, so editing does not re-compress every visible variant.
+   */
+  registerEditStart(sessionId, { targetMessageId, newMessageId, text, attachments }) {
+    const index = this.readIndex(sessionId)
+    let group = index.groups.find(candidate => candidate.variants.some(variant => variant.messageId === targetMessageId))
+    let createdGroup = false
+    let oldVariant
+    if (group === undefined) {
+      group = { id: randomUUID(), createdAt: this.now(), variants: [] }
+      index.groups.push(group)
+      createdGroup = true
+      oldVariant = {
+        id: randomUUID(),
+        messageId: targetMessageId,
+        createdAt: this.now(),
+        hasSnapshot: false,
+      }
+      group.variants.push(oldVariant)
+    } else {
+      oldVariant = group.variants.find(variant => variant.messageId === targetMessageId)
+    }
+    const newVariant = {
+      id: randomUUID(),
+      messageId: newMessageId,
+      createdAt: this.now(),
+      hasSnapshot: false,
+      ...(typeof text === 'string' && text !== '' ? { text } : {}),
+      ...(Array.isArray(attachments) && attachments.length > 0 ? { attachments } : {}),
+    }
+    group.variants.push(newVariant)
+    index.updatedAt = this.now()
+    this.writeIndex(sessionId, index)
+    return {
+      groupId: group.id,
+      variantId: newVariant.id,
+      oldVariantId: oldVariant.id,
+      createdGroup,
+    }
+  }
+
   cancelEditStart(sessionId, record) {
     if (!record) return
     const index = this.readIndex(sessionId)
@@ -245,6 +317,18 @@ export class VersionStore {
     const variantIndex = group.variants.findIndex(candidate => candidate.id === variantId)
     if (variantIndex < 0) return { error: 'not-found' }
     const variant = group.variants[variantIndex]
+    try {
+      const bytes = fs.readFileSync(this.rawSnapshotPath(sessionId, variantId))
+      return {
+        group,
+        variant,
+        index: variantIndex,
+        count: group.variants.length,
+        snapshot: { kind: 'raw', bytes },
+      }
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') throw error
+    }
     let snapshot
     try {
       snapshot = this.readSnapshot(sessionId, variantId)
@@ -255,9 +339,9 @@ export class VersionStore {
     return {
       group,
       variant,
-      index: variantIndex,
-      count: group.variants.length,
-      snapshot,
-    }
+        index: variantIndex,
+        count: group.variants.length,
+        snapshot: { kind: 'json', ...snapshot },
+      }
   }
 }

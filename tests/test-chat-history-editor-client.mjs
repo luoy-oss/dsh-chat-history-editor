@@ -301,6 +301,7 @@ sessionReloads.length = 0
 await store.switchVersion('S0', newInfo, 'prev')
 assert.equal(switchCalls.length, 1)
 assert.equal(switchCalls[0].groupId, 'G1')
+assert.equal(switchCalls[0].fromVariantId, 'V2')
 assert.equal(switchCalls[0].targetVariantId, 'V1')
 assert.deepEqual(sessionReloads, ['disconnect', 'open', 'refresh:S0'])
 assert.equal(versionCalls.length, 2, 'versions are refreshed after switching')
