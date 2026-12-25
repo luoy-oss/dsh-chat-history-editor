@@ -728,6 +728,39 @@ window.__ModuleLoader__.load({
       if (!api) console.warn('[chat-history-editor] Host service unavailable; editing actions will report an error.');
       const sessionsService = ctx.get('sessions');
       const conversation = ctx.get('conversation');
+      const retireObservedEchoes = (binding) => {
+        const session = binding && binding.session;
+        const snapshot = session && typeof session.getSnapshot === 'function' ? session.getSnapshot() : undefined;
+        const pending = snapshot && Array.isArray(snapshot.pendingSubmissions) ? snapshot.pendingSubmissions : [];
+        if (pending.length === 0) return;
+        const entries = binding.eventSource && typeof binding.eventSource.getSnapshot === 'function'
+          ? binding.eventSource.getSnapshot().entries || []
+          : [];
+        const observed = new Map();
+        for (const entry of entries) {
+          const event = entry && entry.event ? entry.event : entry;
+          if (!event || event.type !== 'user/message' || event.surfaceOp !== 'append') continue;
+          const source = event.data && event.data.source;
+          if (!source || source.kind !== 'user' || typeof source.rpcId !== 'string') continue;
+          const content = Array.isArray(event.data.content) ? event.data.content : [];
+          observed.set(source.rpcId, content
+            .filter(block => block && (block.type === 'image' || block.type === 'file') && block.attachment)
+            .map(block => block.attachment));
+        }
+        for (const echo of pending) {
+          const attachments = observed.get(echo.requestId);
+          if (attachments === undefined) continue;
+          try {
+            if (typeof session.finishSubmission === 'function') {
+              session.finishSubmission(echo.requestId, { reason: 'observed', attachments });
+            } else if (typeof session.scheduleObservedRetirement === 'function') {
+              session.scheduleObservedRetirement(echo.requestId, attachments);
+            }
+          } catch (error) {
+            console.warn('[chat-history-editor] could not retire a pending submission echo:', error);
+          }
+        }
+      };
       const reloadSession = async (sessionId, reloadOptions = {}) => {
         const binding = sessionsService && typeof sessionsService.binding === 'function'
           ? sessionsService.binding(sessionId)
@@ -745,6 +778,7 @@ window.__ModuleLoader__.load({
           await session.disconnect();
           await session.open();
         }
+        retireObservedEchoes(binding);
         try {
           if (typeof sessionsService.refreshProjections === 'function') await sessionsService.refreshProjections(sessionId);
         } catch (error) {

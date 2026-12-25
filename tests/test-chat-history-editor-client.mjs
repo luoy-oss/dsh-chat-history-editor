@@ -66,11 +66,19 @@ const originalPromptCalls = []
 const acceptPromptCalls = []
 const retireFailedCalls = []
 const sessionReloads = []
+const finishedSubmissions = []
+let pendingEchoes = []
+const sessionEntries = []
 let originalPrompt
 const fakeSession = {
   async prompt(content, mode, signal, requestId) {
     originalPromptCalls.push({ content, mode, requestId })
     return { ok: true, value: { accepted: true } }
+  },
+  getSnapshot() { return { pendingSubmissions: [...pendingEchoes] } },
+  finishSubmission(requestId, retirement) {
+    finishedSubmissions.push({ requestId, retirement })
+    pendingEchoes = pendingEchoes.filter(echo => echo.requestId !== requestId)
   },
   acceptPrompt(requestId) { acceptPromptCalls.push(requestId) },
   retireFailedSubmission(requestId) { retireFailedCalls.push(requestId) },
@@ -79,7 +87,12 @@ const fakeSession = {
   async open() { sessionReloads.push('open') },
 }
 originalPrompt = fakeSession.prompt
-const binding = { sessionId: 'S0', session: fakeSession, ctx: { scope: 'session' }, eventSource: null }
+const binding = {
+  sessionId: 'S0',
+  session: fakeSession,
+  ctx: { scope: 'session' },
+  eventSource: { getSnapshot: () => ({ entries: [...sessionEntries] }) },
+}
 
 const describeCalls = []
 const editCalls = []
@@ -221,12 +234,34 @@ assert.equal(editCalls[0].requestId, 'req-1')
 assert.deepEqual(editCalls[0].content, inputContent)
 assert.equal(acceptPromptCalls.length, 1)
 assert.equal(acceptPromptCalls[0], 'req-1')
+pendingEchoes = [{ requestId: 'req-1', text: 'first message' }]
+sessionEntries.length = 0
+sessionEntries.push({
+  event: {
+    type: 'user/message',
+    surfaceOp: 'append',
+    data: {
+      id: 'new-message-id',
+      role: 'user',
+      content: [
+        { type: 'image', attachment: { attachmentId: 'sha256:newimg', name: 'new.png' } },
+        { type: 'text', text: 'edited first' },
+      ],
+      source: { kind: 'user', rpcId: 'req-1' },
+    },
+  },
+})
 await sleep(20)
 assert.equal(store.getSnapshot().editing, null)
 assert.equal(fakeSession.prompt, originalPrompt)
 assert.deepEqual(sessionReloads, ['resync', 'refresh:S0'])
 assert.equal(store.getSnapshot().notice.code, 'updated')
 assert.equal(store.getSnapshot().notice.tone, 'success')
+assert.equal(finishedSubmissions.length, 1, 'observed edit echo is explicitly retired after reload')
+assert.equal(finishedSubmissions[0].requestId, 'req-1')
+assert.equal(finishedSubmissions[0].retirement.reason, 'observed')
+assert.equal(finishedSubmissions[0].retirement.attachments[0].attachmentId, 'sha256:newimg')
+assert.deepEqual(pendingEchoes, [])
 
 // A zero-modification submission is accepted, reloads the Session, and reports that it was resent.
 currentDraft = 'prior draft'
