@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/luoy-oss/dsh-chat-history-editor)](https://github.com/luoy-oss/dsh-chat-history-editor/releases)
 
-`Compatible with: dsh 0.3.0-rc.2`
+`Compatible with: dsh 0.3.0-rc.2, dsh 0.4.0-rc.1`
 
 安装（GitHub ref，锁定到发布 tag）：
 
@@ -98,7 +98,7 @@ dsh plugin add https://github.com/luoy-oss/dsh-chat-history-editor/releases/down
 
 ## 兼容性与限制
 
-- 适配 `dsh 0.3.0-rc.2`；依赖当前 DSH 的会话持久化格式（`session.v4.jsonl.zstd` / `session.v4.jsonl`）、DeepSeek Harness Client Slot 和 Agent 生命周期行为。DSH 升级后如失效请先检查兼容性。
+- 适配 `dsh 0.3.0-rc.2` 与 `dsh 0.4.0-rc.1`（`engines.dsh` 为 `^0.3.0-rc.2 || ^0.4.0-rc.1`）；依赖 DSH 的会话持久化格式（当前为 `session.v4.jsonl.zstd` / `session.v4.jsonl`）、DeepSeek Harness Client Slot 和 Agent 生命周期行为。DSH 升级后如失效请先检查兼容性。
 - 仅支持本地 JSONL 会话存储；其他存储后端会直接报错并保持会话不变。
 - 不支持编辑助手回复、系统注入的上下文消息或 subagent 会话。
 - 编辑时可以保留原附件并新增附件，目前不支持在编辑时移除原消息已有的附件。

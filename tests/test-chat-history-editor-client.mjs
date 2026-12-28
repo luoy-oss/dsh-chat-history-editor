@@ -171,7 +171,7 @@ const clientCtx = {
   get(name) {
     if (name === 'locale') return localeService
     if (name === 'remote') return remote
-    if (name === 'remote.chatHistoryEditor') return api
+    if (name === 'remote:chatHistoryEditor') return api
     if (name === 'sessions') return sessionsService
     if (name === 'conversation') return conversationService
     return undefined

@@ -721,7 +721,10 @@ window.__ModuleLoader__.load({
       let api = null;
       try {
         await remote.$mount(REMOTE);
-        api = ctx.get('remote.chatHistoryEditor') || null;
+        api = ctx.get('remote:chatHistoryEditor')
+          || ctx.get('remote.chatHistoryEditor')
+          || (ctx.remote && ctx.remote.chatHistoryEditor)
+          || null;
       } catch (error) {
         console.error('[chat-history-editor] failed to mount the Host remote:', error);
       }
