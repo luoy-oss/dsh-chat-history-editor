@@ -115,7 +115,10 @@ const api = {
           ok: true,
           value: {
             messageId: 'M1', seq: 6, text: 'first message', textOnly: false,
-            attachments: [{ type: 'image', name: 'photo.png' }],
+            attachments: [{
+              index: 0, type: 'image', name: 'photo.png',
+              attachment: { attachmentId: 'sha256:img', mediaType: 'image/png', name: 'photo.png' },
+            }],
           },
         },
       }
@@ -207,7 +210,9 @@ assert.equal(currentDraft, 'first message')
 assert.ok(focusCount >= 1)
 assert.notEqual(fakeSession.prompt, originalPrompt)
 assert.equal(store.getSnapshot().editing.sessionId, 'S0')
-assert.deepEqual(store.getSnapshot().editing.attachments, [{ type: 'image', name: 'photo.png' }])
+assert.equal(store.getSnapshot().editing.attachments.length, 1)
+assert.equal(store.getSnapshot().editing.attachments[0].name, 'photo.png')
+assert.equal(store.getSnapshot().editing.attachments[0].index, 0)
 assert.equal(store.getSnapshot().editing.busy, false)
 assert.equal(placeholderRegistration.options.select({ sessionId: 'S0' }), 'editing')
 assert.equal(placeholderRegistration.options.select({ sessionId: 'OTHER' }), null)
@@ -225,6 +230,8 @@ const inputContent = [
   { type: 'image', mediaType: 'image/png', data: 'aGVsbG8=', name: 'new.png' },
   { type: 'text', text: 'edited first' },
 ]
+store.removeOriginalAttachment('S0', 0)
+assert.deepEqual(store.getSnapshot().editing.attachments, [])
 const submitted = await fakeSession.prompt(inputContent, 'queue', undefined, 'req-1')
 assert.equal(submitted.ok, true)
 assert.equal(editCalls.length, 1)
@@ -232,6 +239,7 @@ assert.equal(editCalls[0].sessionId, 'S0')
 assert.equal(editCalls[0].messageId, 'M1')
 assert.equal(editCalls[0].requestId, 'req-1')
 assert.deepEqual(editCalls[0].content, inputContent)
+assert.deepEqual(editCalls[0].removedAttachmentIndexes, [0])
 assert.equal(acceptPromptCalls.length, 1)
 assert.equal(acceptPromptCalls[0], 'req-1')
 pendingEchoes = [{ requestId: 'req-1', text: 'first message' }]

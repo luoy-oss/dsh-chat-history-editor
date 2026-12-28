@@ -253,7 +253,11 @@ function makeWorld(t) {
   const described = await w.service.describe({ sessionId: 'S0', messageId: 'M1' })
   assert.equal(described.ok, true)
   assert.equal(described.value.text, 'first message')
-  assert.deepEqual(described.value.attachments, [{ type: 'image', name: 'photo.png' }])
+  assert.equal(described.value.attachments.length, 1)
+  assert.equal(described.value.attachments[0].index, 0)
+  assert.equal(described.value.attachments[0].type, 'image')
+  assert.equal(described.value.attachments[0].name, 'photo.png')
+  assert.equal(described.value.attachments[0].attachment.name, 'photo.png')
   assert.equal(described.value.textOnly, false)
 
   const result = await w.service.edit({ sessionId: 'S0', messageId: 'M1', content: [{ type: 'text', text: 'edited first' }] })
@@ -394,6 +398,33 @@ function makeWorld(t) {
   const empty = await w2.service.edit({ sessionId: 'S0', messageId: 'M2', content: [{ type: 'text', text: '   ' }] })
   assert.equal(empty.ok, false)
   assert.equal(empty.code, 'empty')
+}
+
+// Existing original attachments can be removed by their described index.
+{
+  const w = makeWorld()
+  const live = w.makeAgent('S0')
+  w.agentsMap.set('S0', live)
+  w.sessionsMap.set('S0', live.session)
+  const result = await w.service.edit({
+    sessionId: 'S0',
+    messageId: 'M1',
+    content: [{ type: 'text', text: 'first message' }],
+    removedAttachmentIndexes: [0],
+  })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(w.followups[0].content.length, 1)
+  assert.equal(w.followups[0].content[0].type, 'text')
+  assert.equal(w.followups[0].content[0].text, 'first message')
+
+  const invalid = await w.service.edit({
+    sessionId: 'S0',
+    messageId: 'M1',
+    content: [{ type: 'text', text: 'first message' }],
+    removedAttachmentIndexes: [9],
+  })
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.code, 'bad-request')
 }
 
 // Submitting with zero modifications resends the original message in place (regenerate).

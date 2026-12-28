@@ -40,8 +40,8 @@ window.__ModuleLoader__.load({
     const zh = {
       'action.edit': '编辑消息',
       'banner.title': '正在编辑之前的消息',
-      'banner.attachments': '原消息的 {count} 个附件会保留：{names}',
-      'banner.attachmentSeparator': '、',
+      'banner.originalAttachments': '原消息附件 {count} 个，可点击 × 移除',
+      'banner.removeAttachment': '移除原附件 {name}',
       'banner.resendHint': '未修改直接发送可重新生成',
       'banner.cancel': '取消',
       'placeholder.editing': '提出后续修改要求',
@@ -74,8 +74,8 @@ window.__ModuleLoader__.load({
     const en = {
       'action.edit': 'Edit message',
       'banner.title': 'Editing a previous message',
-      'banner.attachments': 'The original {count} attachment(s) will be kept: {names}',
-      'banner.attachmentSeparator': ', ',
+      'banner.originalAttachments': 'Original attachments: {count} (click × to remove)',
+      'banner.removeAttachment': 'Remove original attachment {name}',
       'banner.resendHint': 'Send unchanged to regenerate',
       'banner.cancel': 'Cancel',
       'placeholder.editing': 'Describe the changes you want',
@@ -118,8 +118,10 @@ window.__ModuleLoader__.load({
       '.he-pager-button:disabled{opacity:.3;cursor:default}',
       '.he-pager-button svg{width:12px;height:12px}',
       '.he-pager-label{min-width:34px;text-align:center;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);user-select:none}',
-      '.he-banner{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;box-sizing:border-box;height:40px;padding:0 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;cursor:default}',
+      '.he-banner{position:absolute;top:0;left:0;right:0;display:flex;flex-direction:column;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;cursor:default}',
+      '.he-banner-head{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:40px;padding:0 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2)}',
       '[data-composer-card]:has(.he-banner){padding-top:48px}',
+      '[data-composer-card]:has(.he-banner-originals){padding-top:98px}',
       '.he-banner-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--dsw-alias-label-secondary)}',
       '.he-banner-icon svg{width:14px;height:14px}',
       '.he-banner-title{color:var(--dsw-alias-label-primary);font-weight:500;white-space:nowrap}',
@@ -130,6 +132,16 @@ window.__ModuleLoader__.load({
       '.he-banner-cancel:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1)}',
       '.he-banner-cancel:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
       '.he-banner-cancel:disabled{opacity:.45;cursor:default}',
+      '.he-banner-originals{display:flex;align-items:center;gap:8px;box-sizing:border-box;height:50px;padding:6px 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);overflow-x:auto;overflow-y:hidden}',
+      '.he-original{display:inline-flex;align-items:center;gap:6px;flex:none;box-sizing:border-box;height:36px;max-width:230px;padding:0 5px 0 4px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;line-height:16px}',
+      '.he-original-thumb{display:block;flex:none;width:28px;height:28px;border-radius:5px;object-fit:cover;background:var(--dsw-alias-bg-layer-2)}',
+      '.he-original-file-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}',
+      '.he-original-file-icon svg{width:16px;height:16px}',
+      '.he-original-name{min-width:0;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.he-original-remove{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;padding:2px;border:none;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+      '.he-original-remove:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}',
+      '.he-original-remove:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+      '.he-original-remove svg{width:10px;height:10px}',
       '.he-placeholder{color:inherit;opacity:1}',
       '.he-toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);z-index:1001;display:flex;align-items:flex-start;gap:10px;max-width:min(520px,calc(100vw - 32px));box-sizing:border-box;padding:10px 12px 10px 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent);font-size:13px;line-height:20px;pointer-events:auto}',
       '.he-toast-error{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}',
@@ -167,6 +179,21 @@ window.__ModuleLoader__.load({
       },
       h('path', { d: 'M4 4l8 8' }),
       h('path', { d: 'M12 4l-8 8' }));
+    }
+
+    function FileIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.3,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+        focusable: 'false',
+      },
+      h('path', { d: 'M3.5 2.5h5.2l3.3 3.3v7.7h-8.5z' }),
+      h('path', { d: 'M8.7 2.5V6h3.3' }));
     }
 
     function ChevronIcon({ direction }) {
@@ -274,6 +301,52 @@ window.__ModuleLoader__.load({
       function showNotice(code, tone, message) {
         const id = ++noticeSeq;
         publish({ ...state, notice: { id, code, tone: tone || 'error', message: message || '' } });
+      }
+
+      function revokePreviews(record) {
+        if (!record || !record.previewUrls) return;
+        for (const url of record.previewUrls) {
+          try { URL.revokeObjectURL(url); } catch (error) { /* Best effort. */ }
+        }
+        record.previewUrls.clear();
+      }
+
+      function removeOriginalAttachment(sessionId, index) {
+        if (current === null || current.sessionId !== sessionId || current.busy) return;
+        const item = current.attachments.find(candidate => candidate.index === index);
+        if (!item) return;
+        current.attachments = current.attachments.filter(candidate => candidate.index !== index);
+        if (item.previewUrl) {
+          try { URL.revokeObjectURL(item.previewUrl); } catch (error) { /* Best effort. */ }
+          current.previewUrls.delete(item.previewUrl);
+        }
+        syncEditing();
+      }
+
+      async function loadAttachmentPreviews(record) {
+        if (!record.session || typeof record.session.readAttachment !== 'function'
+          || typeof Blob === 'undefined' || typeof URL === 'undefined'
+          || typeof URL.createObjectURL !== 'function') return;
+        for (const item of record.attachments) {
+          if (item.type !== 'image' || !item.attachment || typeof item.attachment.attachmentId !== 'string') continue;
+          try {
+            const result = await record.session.readAttachment(item.attachment);
+            if (!result || !result.ok || !result.value || !result.value.data || current !== record) continue;
+            if (!record.attachments.some(candidate => candidate.index === item.index)) continue;
+            const blob = new Blob([result.value.data], { type: item.attachment.mediaType || 'image/*' });
+            const url = URL.createObjectURL(blob);
+            const live = record.attachments.find(candidate => candidate.index === item.index);
+            if (!live) {
+              URL.revokeObjectURL(url);
+              continue;
+            }
+            live.previewUrl = url;
+            record.previewUrls.add(url);
+            syncEditing();
+          } catch (error) {
+            /* Keep the file-style placeholder when a preview cannot be loaded. */
+          }
+        }
       }
 
       async function ensureVersions(sessionId, force) {
@@ -404,6 +477,7 @@ window.__ModuleLoader__.load({
       function cleanupRecord(record, restore) {
         restorePrompt(record);
         if (restore) restoreDraft(record);
+        revokePreviews(record);
         if (current === record) {
           current = null;
           syncEditing();
@@ -437,12 +511,16 @@ window.__ModuleLoader__.load({
         }
         syncEditing();
         const clientTimeZone = preferredTimeZone();
+        const removedAttachmentIndexes = (record.originalAttachmentIndexes || []).filter(
+          index => !record.attachments.some(item => item.index === index),
+        );
         let result;
         try {
           result = await api.edit({
             sessionId: record.sessionId,
             messageId: record.messageId,
             content: Array.isArray(content) ? content : [],
+            ...(removedAttachmentIndexes.length > 0 ? { removedAttachmentIndexes } : {}),
             ...(typeof requestId === 'string' && requestId !== '' ? { requestId } : {}),
             ...(clientTimeZone === undefined ? {} : { clientTimeZone }),
           });
@@ -489,6 +567,7 @@ window.__ModuleLoader__.load({
       async function completeComposerEdit(record) {
         if (current !== record) return;
         restorePrompt(record);
+        revokePreviews(record);
         current = null;
         syncEditing();
         if (options.conversation && typeof options.conversation.releaseDraftAttachment === 'function') {
@@ -553,12 +632,20 @@ window.__ModuleLoader__.load({
         }
         const snapshot = input.state.getSnapshot();
         const token = ++editSeq;
+        const describedAttachments = Array.isArray(message.attachments)
+          ? message.attachments.map((item, index) => ({
+            ...item,
+            index: typeof item.index === 'number' ? item.index : index,
+          }))
+          : [];
         const record = {
           token,
           sessionId,
           messageId,
           originalText: typeof message.text === 'string' ? message.text : '',
-          attachments: Array.isArray(message.attachments) ? message.attachments : [],
+          attachments: describedAttachments.map(item => ({ ...item })),
+          originalAttachmentIndexes: describedAttachments.map(item => item.index),
+          previewUrls: new Set(),
           busy: false,
           error: null,
           session,
@@ -584,6 +671,7 @@ window.__ModuleLoader__.load({
         }
         current = record;
         syncEditing();
+        void loadAttachmentPreviews(record);
       }
 
       function dismissNotice(id) {
@@ -600,6 +688,7 @@ window.__ModuleLoader__.load({
         subscribe,
         openEditor,
         cancelEdit,
+        removeOriginalAttachment,
         ensureVersions,
         switchVersion,
         dismissNotice,
@@ -649,36 +738,56 @@ window.__ModuleLoader__.load({
           : null);
     }
 
-    function EditModeBanner({ sessionId, useHistoryEdit, cancelEdit, ensureVersions, t }) {
+    function EditModeBanner({ sessionId, useHistoryEdit, cancelEdit, removeOriginalAttachment, ensureVersions, t }) {
       const editing = useHistoryEdit(state => state.editing);
       React.useEffect(() => {
         if (sessionId) void ensureVersions(sessionId);
       }, [sessionId, ensureVersions]);
       if (!editing || editing.sessionId !== sessionId) return null;
       const attachments = Array.isArray(editing.attachments) ? editing.attachments : [];
-      const names = attachments.map(item => item && typeof item.name === 'string' && item.name !== '' ? item.name : 'attachment');
+      const renderOriginal = (item) => {
+        const name = item && typeof item.name === 'string' && item.name !== '' ? item.name : String(item?.type || 'attachment');
+        const removeLabel = t('banner.removeAttachment', { name });
+        return h('span', {
+          key: `${item?.index}:${item?.attachment?.attachmentId || name}`,
+          className: 'he-original',
+          title: name,
+        },
+        item?.type === 'image' && item.previewUrl
+          ? h('img', { className: 'he-original-thumb', src: item.previewUrl, alt: '' })
+          : h('span', { className: 'he-original-file-icon' }, h(FileIcon)),
+        h('span', { className: 'he-original-name' }, name),
+        h('button', {
+          type: 'button',
+          className: 'he-original-remove',
+          title: removeLabel,
+          'aria-label': removeLabel,
+          onClick: () => removeOriginalAttachment(item.index),
+        }, h(CloseIcon)));
+      };
       return h('div', {
         className: 'he-banner',
         role: 'status',
         onMouseDown: (event) => { event.stopPropagation(); },
       },
-        h('span', { className: 'he-banner-icon' }, h(PencilIcon)),
-        h('span', { className: 'he-banner-title' }, t('banner.title')),
-        editing.error
-          ? h('span', { className: 'he-banner-error', role: 'alert', title: editing.error }, editing.error)
-          : attachments.length > 0
-            ? h('span', { className: 'he-banner-note' }, t('banner.attachments', {
-            count: attachments.length,
-            names: names.join(t('banner.attachmentSeparator')),
-          }))
-            : h('span', { className: 'he-banner-note' }, t('banner.resendHint')),
-        h('span', { className: 'he-banner-spacer' }),
-        h('button', {
-          type: 'button',
-          className: 'he-banner-cancel',
-          disabled: editing.busy,
-          onClick: cancelEdit,
-        }, t('banner.cancel')));
+        h('div', { className: 'he-banner-head' },
+          h('span', { className: 'he-banner-icon' }, h(PencilIcon)),
+          h('span', { className: 'he-banner-title' }, t('banner.title')),
+          editing.error
+            ? h('span', { className: 'he-banner-error', role: 'alert', title: editing.error }, editing.error)
+            : attachments.length > 0
+              ? h('span', { className: 'he-banner-note' }, t('banner.originalAttachments', { count: attachments.length }))
+              : h('span', { className: 'he-banner-note' }, t('banner.resendHint')),
+          h('span', { className: 'he-banner-spacer' }),
+          h('button', {
+            type: 'button',
+            className: 'he-banner-cancel',
+            disabled: editing.busy,
+            onClick: cancelEdit,
+          }, t('banner.cancel'))),
+        attachments.length > 0
+          ? h('div', { className: 'he-banner-originals' }, attachments.map(renderOriginal))
+          : null);
     }
 
     function EditPlaceholder({ matched, t }) {
@@ -814,6 +923,7 @@ window.__ModuleLoader__.load({
         inject: (sessionId) => ({
           hooks: { historyEdit: store },
           cancelEdit: () => { store.cancelEdit(sessionId); },
+          removeOriginalAttachment: (index) => { store.removeOriginalAttachment(sessionId, index); },
           ensureVersions: store.ensureVersions,
         }),
       }, EditModeBanner));

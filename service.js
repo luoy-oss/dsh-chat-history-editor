@@ -44,6 +44,26 @@ function attachmentInfo(content) {
   return result
 }
 
+function describeAttachments(content) {
+  if (!Array.isArray(content)) return []
+  const result = []
+  let index = 0
+  for (const block of content) {
+    if (!block || typeof block !== 'object' || block.type === 'text') continue
+    const name = block.attachment && typeof block.attachment.name === 'string' && block.attachment.name !== ''
+      ? block.attachment.name
+      : String(block.type)
+    result.push({
+      index,
+      type: String(block.type),
+      name,
+      ...(block.attachment && typeof block.attachment === 'object' ? { attachment: block.attachment } : {}),
+    })
+    index += 1
+  }
+  return result
+}
+
 function parseComposerContent(content) {
   if (!Array.isArray(content)) return null
   const textParts = []
@@ -62,11 +82,14 @@ function parseComposerContent(content) {
   return { text: textParts.join(''), attachmentParts }
 }
 
-function buildEditedContent(originalContent, text, admittedNewBlocks) {
+function buildEditedContent(originalContent, text, admittedNewBlocks, removedAttachmentIndexes = new Set()) {
   const blocks = []
   if (text !== '') blocks.push({ type: 'text', text })
+  let attachmentIndex = 0
   for (const block of Array.isArray(originalContent) ? originalContent : []) {
-    if (block && typeof block === 'object' && block.type !== 'text') blocks.push(block)
+    if (!block || typeof block !== 'object' || block.type === 'text') continue
+    if (!removedAttachmentIndexes.has(attachmentIndex)) blocks.push(block)
+    attachmentIndex += 1
   }
   for (const block of admittedNewBlocks) blocks.push(block)
   return blocks
@@ -249,7 +272,7 @@ export class HistoryEditService {
     const found = findTargetMessage(snapshot.events, messageId)
     if (!found) return failure('not-found', `message ${messageId} was not found in session ${sessionId}`)
     const event = found.event
-    const attachments = attachmentInfo(event.data.content)
+    const attachments = describeAttachments(event.data.content)
     return {
       ok: true,
       value: {
@@ -316,11 +339,26 @@ export class HistoryEditService {
     if (!target) return failure('not-found', `message ${messageId} was not found in session ${sessionId}`)
     const originalContent = target.event.data.content
     const originalText = extractMessageText(originalContent)
-    const unchanged = originalText === text && parsed.attachmentParts.length === 0
     const originalAttachments = Array.isArray(originalContent)
       ? originalContent.filter(block => block && typeof block === 'object' && block.type !== 'text')
       : []
-    if (text.trim() === '' && originalAttachments.length === 0 && parsed.attachmentParts.length === 0) {
+    const removedAttachmentIndexes = new Set()
+    if (request.removedAttachmentIndexes !== undefined) {
+      if (!Array.isArray(request.removedAttachmentIndexes)) {
+        return failure('bad-request', 'removedAttachmentIndexes must be an array')
+      }
+      for (const index of request.removedAttachmentIndexes) {
+        if (!Number.isInteger(index) || index < 0 || index >= originalAttachments.length) {
+          return failure('bad-request', 'removedAttachmentIndexes contains an invalid attachment index')
+        }
+        removedAttachmentIndexes.add(index)
+      }
+    }
+    const keptOriginalAttachments = originalAttachments.filter((_, index) => !removedAttachmentIndexes.has(index))
+    const unchanged = originalText === text
+      && parsed.attachmentParts.length === 0
+      && removedAttachmentIndexes.size === 0
+    if (text.trim() === '' && keptOriginalAttachments.length === 0 && parsed.attachmentParts.length === 0) {
       return failure('empty', 'the edited message cannot be empty')
     }
 
@@ -387,7 +425,7 @@ export class HistoryEditService {
 
     const content = unchanged && Array.isArray(originalContent)
       ? structuredClone(originalContent)
-      : buildEditedContent(originalContent, text, newBlocks)
+      : buildEditedContent(originalContent, text, newBlocks, removedAttachmentIndexes)
     const boundary = chooseEditBoundary(snapshot.events, target.index, messageId)
     const nextEvents = boundary >= 0 ? snapshot.events.slice(0, boundary + 1) : []
     const persistence = this.ctx.get('sessionPersistence')
@@ -414,7 +452,7 @@ export class HistoryEditService {
         targetMessageId: messageId,
         newMessageId,
         text,
-        attachments: attachmentInfo(originalContent),
+        attachments: attachmentInfo(content),
       })
     } catch (error) {
       return failure('version-failed', messageOf(error))
